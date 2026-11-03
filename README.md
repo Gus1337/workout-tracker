@@ -97,6 +97,22 @@ npm run import                # write to Supabase (uses SUPABASE_SECRET_KEY)
 **Safe to re-run:** every write is an upsert on a natural key, so nothing is duplicated.
 Re-running resets Mesocycle 35's *plan* to match the sheet, but never touches sessions logged in the app.
 
+## How offline logging works
+
+The phone keeps a full local copy of your data in IndexedDB (`src/lib/local/store.ts`):
+
+- **snapshot**: everything pulled from Supabase, refreshed every minute while online
+- **outbox**: writes not yet confirmed by Supabase, kept in order
+- **view**: the snapshot with the outbox applied on top. Every screen renders from this,
+  so "last time" and "beat last time" work offline and include sets you just logged.
+
+Tapping ✓ writes the set to the outbox on the phone *before* it shows as saved. The outbox drains
+to Supabase whenever the app is open with a connection (on launch, when it regains focus, on the
+`online` event, and every 15 s while anything is pending). Every write is an upsert or delete by a
+phone-generated id, so retries never create duplicates. If Supabase rejects a write outright, it
+stays in the outbox and shows in red, so it is never silently dropped. Sign-out is blocked while
+anything is unsynced.
+
 ## Deploying to Vercel
 
 _TODO (step 6)_

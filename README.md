@@ -67,7 +67,35 @@ Personal files live in `data/`, which is gitignored:
 
 ## Importing Mesocycle 35 from Excel
 
-_TODO (step 3)_
+One-time setup that makes Mesocycle 35 the app's starting point. Only the sheet
+**"Mesocycle 35"** is read; older history stays in Excel.
+
+**Prerequisites:** sign in to the app once, so your user exists, and put the workbook at
+`data/Workout_Tracker.xlsx`.
+
+```bash
+npm run import -- --dry-run   # parse and print the report, write nothing
+npm run import                # write to Supabase (uses SUPABASE_SECRET_KEY)
+```
+
+**What it creates:**
+- Mesocycle 35, status `active`, 5 weeks
+- 4 days: Upper / Lower / Upper / Lower
+- The exercise library (unique by name)
+- Each day's plan: order, target sets, rep range
+- One session per day/week that has logged values. Empty day/weeks are skipped, so no session.
+  Session timestamps are null because the sheet has no dates.
+
+**How it reads the sheet:**
+- Columns are found from the header labels (`EXERCISE`, `SETS`, `WEEK n`, `kg`, `reps`), not hard-coded.
+- Merged header cells count once, and the first matching header label wins.
+- Weights such as `"31,25"` are read as 31.25. The rep range that Excel stored as a date
+  (5 Oct) is read as 5–10.
+- If fewer cells are filled than the target sets, only those sets are imported.
+  A kg cell without reps (or the reverse) is skipped and listed as a warning.
+
+**Safe to re-run:** every write is an upsert on a natural key, so nothing is duplicated.
+Re-running resets Mesocycle 35's *plan* to match the sheet, but never touches sessions logged in the app.
 
 ## Deploying to Vercel
 

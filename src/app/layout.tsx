@@ -8,6 +8,11 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: "Workout",
   description: "Personal workout tracker",
+  applicationName: "Workout",
+  // iOS "Add to Home Screen": standalone window, own icon and title.
+  appleWebApp: { capable: true, title: "Workout", statusBarStyle: "default" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {

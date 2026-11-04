@@ -148,7 +148,12 @@ export async function sync(opts: { pull?: boolean } = {}) {
   setState({ status: "syncing" });
   try {
     const supabase = createClient();
-    const { data } = await supabase.auth.getSession();
+    // An auth *error* (e.g. token refresh failed with no signal) means offline, not signed out.
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      setState({ status: "offline" });
+      return;
+    }
     if (!data.session) {
       setState({ status: "offline", signedOut: true });
       return;

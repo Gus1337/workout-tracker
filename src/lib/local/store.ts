@@ -11,13 +11,17 @@
  */
 import { createStore, get, set, del, type UseStore } from "idb-keyval";
 import { createClient } from "@/lib/supabase/client";
-import type { Snapshot, Table, Tables } from "@/lib/types";
+import type { Settings, Snapshot, Table, Tables } from "@/lib/types";
 
-export type Op<T extends Table = Table> = {
+/** user_settings is a single row keyed by user_id (filled in by the DB), not by id. */
+type OpTable = Table | "user_settings";
+type OpRow<T extends OpTable> = T extends Table ? Tables[T] : Settings & { id: "settings" };
+
+export type Op<T extends OpTable = OpTable> = {
   seq: number;
   table: T;
   kind: "upsert" | "delete";
-  row: Tables[T];
+  row: OpRow<T>;
   attempts: number;
   /** Set when Supabase rejected the write for a non-transient reason. Kept, never dropped. */
   error?: string;
@@ -47,6 +51,10 @@ const listeners = new Set<() => void>();
 
 // ───────────────────────── State plumbing ─────────────────────────
 function applyOp(snap: Snapshot, op: Op): Snapshot {
+  if (op.table === "user_settings") {
+    const { rest_seconds } = op.row as Settings;
+    return { ...snap, settings: { rest_seconds } };
+  }
   const rows = snap[op.table] as { id: string }[];
   const rest = rows.filter((r) => r.id !== op.row.id);
   return { ...snap, [op.table]: op.kind === "upsert" ? [...rest, op.row] : rest };
@@ -101,7 +109,7 @@ export async function start() {
 }
 
 /** Queue a write. Resolves once it is durable on the device (not when it reaches Supabase). */
-export async function enqueue<T extends Table>(table: T, kind: Op["kind"], row: Tables[T]) {
+export async function enqueue<T extends OpTable>(table: T, kind: Op["kind"], row: OpRow<T>) {
   const op: Op = { seq: nextSeq(), table, kind, row, attempts: 0 };
   // Collapse repeated writes to the same row, keeping the original queue position
   // so a set is never sent before the session it belongs to.
@@ -181,9 +189,11 @@ async function flush(supabase: Client): Promise<"ok" | "offline"> {
   for (const op of [...state.outbox]) {
     const query = supabase.from(op.table);
     const res =
-      op.kind === "upsert"
-        ? await query.upsert(op.row as never, { onConflict: "id" })
-        : await query.delete().eq("id", op.row.id);
+      op.table === "user_settings"
+        ? await query.upsert({ rest_seconds: (op.row as Settings).rest_seconds } as never, { onConflict: "user_id" })
+        : op.kind === "upsert"
+          ? await query.upsert(op.row as never, { onConflict: "id" })
+          : await query.delete().eq("id", op.row.id);
 
     if (!res.error) {
       // Applied on the server: fold it into the snapshot and drop it from the outbox.

@@ -113,3 +113,125 @@ export const beats = (a: { weight_kg: number; reps: number }, b: { weight_kg: nu
   Boolean(b) && (a.weight_kg > b!.weight_kg || (a.weight_kg === b!.weight_kg && a.reps > b!.reps));
 
 export const restSecondsFor = (v: Snapshot, e: Exercise) => e.rest_seconds ?? v.settings?.rest_seconds ?? 120;
+
+// ───────────────────────── Weeks & slots ─────────────────────────
+
+/** The week the user is in: the next slot's week, or the last week once the mesocycle is complete. */
+export function currentWeek(v: Snapshot, meso: Mesocycle) {
+  const next = nextSlot(v);
+  return next && next.meso.id === meso.id ? next.week : meso.weeks;
+}
+
+export type SlotState = "done" | "next" | "skipped" | "upcoming";
+
+/** State of one grid cell. Empty slots before the next slot count as skipped. */
+export function slotState(v: Snapshot, meso: Mesocycle, day: WorkoutDay, week: number): SlotState {
+  if (isDone(v, sessionFor(v, day.id, week))) return "done";
+  const next = nextSlot(v);
+  if (!next || next.meso.id !== meso.id) return "skipped";
+  if (next.day.id === day.id && next.week === week) return "next";
+  const before = week < next.week || (week === next.week && day.position < next.day.position);
+  return before ? "skipped" : "upcoming";
+}
+
+export function weekSessions(v: Snapshot, mesoId: string, week: number) {
+  return v.sessions.filter((s) => s.mesocycle_id === mesoId && s.week === week && isDone(v, s));
+}
+
+// ───────────────────────── Volume ─────────────────────────
+
+const MUSCLE_ORDER = ["Back", "Biceps", "Triceps", "Chest", "Shoulders", "Quads", "Hamstrings", "Glutes", "Calves", "Core"];
+export const KNOWN_MUSCLES = MUSCLE_ORDER;
+
+/** Sets per muscle for one week: primary muscle counts 1 set, secondary 0.5. */
+export function volume(v: Snapshot, meso: Mesocycle, week: number) {
+  const ix = index(v);
+  const tally = new Map<string, { logged: number; planned: number }>();
+  const add = (muscle: string | null, field: "logged" | "planned", n: number) => {
+    if (!muscle) return;
+    const t = tally.get(muscle) ?? { logged: 0, planned: 0 };
+    t[field] += n;
+    tally.set(muscle, t);
+  };
+  for (const d of daysOf(v, meso.id)) {
+    for (const p of planOf(v, d.id)) {
+      const e = ix.exercise.get(p.exercise_id);
+      add(e?.primary_muscle ?? null, "planned", p.target_sets);
+      add(e?.secondary_muscle ?? null, "planned", p.target_sets * 0.5);
+    }
+  }
+  for (const s of weekSessions(v, meso.id, week)) {
+    for (const set of setsIn(v, s.id)) {
+      const e = ix.exercise.get(set.exercise_id);
+      add(e?.primary_muscle ?? null, "logged", 1);
+      add(e?.secondary_muscle ?? null, "logged", 0.5);
+    }
+  }
+  const rank = (m: string) => (MUSCLE_ORDER.indexOf(m) + 1 || 99);
+  return [...tally.entries()]
+    .map(([muscle, t]) => ({ muscle, ...t }))
+    .sort((a, b) => rank(a.muscle) - rank(b.muscle) || a.muscle.localeCompare(b.muscle));
+}
+
+// ───────────────────────── Progress ─────────────────────────
+
+const better = (a: SetLog, b: SetLog | undefined) =>
+  !b || a.weight_kg > b.weight_kg || (a.weight_kg === b.weight_kg && a.reps > b.reps);
+
+export type WeekTop = { week: number; top: SetLog; sets: SetLog[] };
+
+/**
+ * Per week of a mesocycle: the session whose top set was best (an exercise can appear
+ * on several days), with that session's sets for the history line.
+ */
+export function weeklyTops(v: Snapshot, exerciseId: string, mesoId: string): WeekTop[] {
+  const ix = index(v);
+  const byWeek = new Map<number, WeekTop>();
+  for (const set of ix.setsByExercise.get(exerciseId) ?? []) {
+    const s = ix.session.get(set.session_id);
+    if (!s || s.mesocycle_id !== mesoId) continue;
+    const cur = byWeek.get(s.week);
+    if (!cur || better(set, cur.top)) {
+      byWeek.set(s.week, { week: s.week, top: set, sets: setsIn(v, s.id, exerciseId) });
+    }
+  }
+  return [...byWeek.values()].sort((a, b) => a.week - b.week);
+}
+
+/** Heaviest top set per mesocycle, oldest first. */
+export function bestPerMesocycle(v: Snapshot, exerciseId: string) {
+  const ix = index(v);
+  const best = new Map<string, SetLog>();
+  for (const set of ix.setsByExercise.get(exerciseId) ?? []) {
+    const s = ix.session.get(set.session_id);
+    if (s && better(set, best.get(s.mesocycle_id))) best.set(s.mesocycle_id, set);
+  }
+  return [...best.entries()]
+    .map(([mesoId, set]) => ({ meso: ix.meso.get(mesoId)!, kg: set.weight_kg }))
+    .filter((b) => b.meso)
+    .sort((a, b) => a.meso.number - b.meso.number);
+}
+
+/** The mesocycle to chart: the active one if it has data, else the latest one that does. */
+export function progressMesocycle(v: Snapshot, exerciseId: string): Mesocycle | null {
+  const active = activeMesocycle(v);
+  if (active && weeklyTops(v, exerciseId, active.id).length) return active;
+  return bestPerMesocycle(v, exerciseId).at(-1)?.meso ?? active;
+}
+
+/** Change in top weight from the first to the last logged week of a mesocycle. */
+export function weightChange(tops: WeekTop[]) {
+  return tops.length > 1 ? tops.at(-1)!.top.weight_kg - tops[0].top.weight_kg : 0;
+}
+
+/** Exercise in the mesocycle's plan with the biggest top-weight gain. */
+export function topMover(v: Snapshot, meso: Mesocycle) {
+  const ids = new Set(daysOf(v, meso.id).flatMap((d) => planOf(v, d.id).map((p) => p.exercise_id)));
+  let best: { exercise: Exercise; delta: number } | null = null;
+  for (const id of ids) {
+    const delta = weightChange(weeklyTops(v, id, meso.id));
+    const exercise = index(v).exercise.get(id);
+    if (exercise && delta > 0 && (!best || delta > best.delta)) best = { exercise, delta };
+  }
+  return best;
+}

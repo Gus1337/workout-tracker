@@ -2,11 +2,14 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { BackIcon } from "@/components/icons";
+import { RangeToggle, useRange } from "@/components/range-toggle";
 import { WithData } from "@/components/with-data";
 import { kg, setsSummary } from "@/lib/format";
-import { bestPerMesocycle, index, progressMesocycle, weeklyTops, weightChange } from "@/lib/selectors";
-import type { Snapshot } from "@/lib/types";
-import { TopWeightChart } from "./top-weight-chart";
+import {
+  allTimeBest, bestPerMesocycle, index, lifetimeTops, progressMesocycle, weeklyTops, weightChange, type WeekTop,
+} from "@/lib/selectors";
+import type { Mesocycle, Snapshot } from "@/lib/types";
+import { TopWeightChart, type ChartTick } from "./top-weight-chart";
 
 export function Progress() {
   const id = useSearchParams().get("id") ?? "";
@@ -15,13 +18,10 @@ export function Progress() {
 
 function ProgressView({ v, id }: { v: Snapshot; id: string }) {
   const router = useRouter();
+  const [range, setRange] = useRange();
   const exercise = index(v).exercise.get(id);
   if (!exercise) return <main className="px-6 pt-16 text-dusk">Exercise not found.</main>;
   const meso = progressMesocycle(v, id);
-  const tops = meso ? weeklyTops(v, id, meso.id) : [];
-  const latest = tops.at(-1);
-  const delta = weightChange(tops);
-  const best = bestPerMesocycle(v, id);
 
   return (
     <main className="mx-auto w-full max-w-md px-6 pb-12 pt-[max(1rem,env(safe-area-inset-top))]">
@@ -29,32 +29,94 @@ function ProgressView({ v, id }: { v: Snapshot; id: string }) {
         <BackIcon />
       </button>
       <h1 className="mt-2 text-4xl font-bold leading-tight tracking-tight">{exercise.name}</h1>
-      <p className="mt-1 text-dusk">{exercise.primary_muscle} · top set per week{meso ? ` · Mesocycle ${meso.number}` : ""}</p>
+      <p className="mt-1 text-dusk">
+        {exercise.primary_muscle} · top set per week
+        {range === "lifetime" ? " · all mesocycles" : meso ? ` · Mesocycle ${meso.number}` : ""}
+      </p>
+      <RangeToggle value={range} onChange={setRange} className="mt-5" />
 
-      {latest ? (
-        <>
-          <p className="mt-6 flex items-baseline gap-3">
-            <span className="font-mono text-6xl font-semibold">{kg(latest.top.weight_kg)}</span>
-            <span className="text-2xl text-dusk">kg</span>
-            {delta !== 0 && <span className="font-medium">{delta > 0 ? "+" : "−"}{kg(Math.abs(delta))} kg this mesocycle</span>}
-          </p>
-          <TopWeightChart weeks={meso!.weeks} points={tops.map((t) => ({ week: t.week, kg: t.top.weight_kg, reps: t.top.reps }))} />
+      {range === "lifetime" ? <LifetimeView v={v} id={id} /> : <MesoView v={v} id={id} meso={meso} />}
+    </main>
+  );
+}
 
-          {/* History doubles as the chart's table view. */}
-          <ul className="mt-6 divide-y divide-line border-y border-line">
-            {[...tops].reverse().map((t) => (
-              <li key={t.week} className="flex h-14 items-center justify-between">
-                <span className="text-dusk">Week {t.week}</span>
-                <span className="font-mono">{setsSummary(t.sets, false)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : (
-        <p className="mt-8 text-dusk">No sets logged yet.</p>
-      )}
+const Empty = () => <p className="mt-8 text-dusk">No sets logged yet.</p>;
 
-      {best.length > 0 && (
+function Headline({ tops, suffix }: { tops: WeekTop[]; suffix: string }) {
+  const latest = tops.at(-1)!;
+  const delta = weightChange(tops);
+  return (
+    <p className="mt-6 flex items-baseline gap-3">
+      <span className="font-mono text-6xl font-semibold">{kg(latest.top.weight_kg)}</span>
+      <span className="text-2xl text-dusk">kg</span>
+      {delta !== 0 && <span className="font-medium">{delta > 0 ? "+" : "−"}{kg(Math.abs(delta))} kg {suffix}</span>}
+    </p>
+  );
+}
+
+function HistoryRow({ t }: { t: WeekTop }) {
+  return (
+    <li className="flex h-14 items-center justify-between">
+      <span className="text-dusk">Week {t.week}</span>
+      <span className="font-mono">{setsSummary(t.sets, false)}</span>
+    </li>
+  );
+}
+
+function MesoView({ v, id, meso }: { v: Snapshot; id: string; meso: Mesocycle | null }) {
+  const tops = meso ? weeklyTops(v, id, meso.id) : [];
+  if (!meso || !tops.length) return <Empty />;
+  const weeks = Array.from({ length: meso.weeks }, (_, i) => ({ x: i, label: `W${i + 1}` }));
+
+  return (
+    <>
+      <Headline tops={tops} suffix="this mesocycle" />
+      <TopWeightChart slots={meso.weeks} ticks={weeks}
+        points={tops.map((t) => ({ x: t.week - 1, kg: t.top.weight_kg, reps: t.top.reps }))}
+        label={`Top weight per week: ${tops.map((t) => `week ${t.week} ${kg(t.top.weight_kg)} kg`).join(", ")}`} />
+
+      {/* History doubles as the chart's table view. */}
+      <ul className="mt-6 divide-y divide-line border-y border-line">
+        {[...tops].reverse().map((t) => <HistoryRow key={t.week} t={t} />)}
+      </ul>
+    </>
+  );
+}
+
+function LifetimeView({ v, id }: { v: Snapshot; id: string }) {
+  const tops = lifetimeTops(v, id);
+  const pr = allTimeBest(tops);
+  if (!tops.length || !pr) return <Empty />;
+
+  // One slot per trained week; a tick and a divider where each mesocycle starts.
+  const ticks: ChartTick[] = [];
+  const dividers: number[] = [];
+  tops.forEach((t, i) => {
+    if (i > 0 && tops[i - 1].meso.id === t.meso.id) return;
+    ticks.push({ x: i, label: `M${t.meso.number}` });
+    if (i > 0) dividers.push(i - 0.5);
+  });
+
+  // History grouped by mesocycle, newest first.
+  const groups: { meso: Mesocycle; weeks: WeekTop[] }[] = [];
+  for (const t of [...tops].reverse()) {
+    const g = groups.at(-1);
+    if (g?.meso.id === t.meso.id) g.weeks.push(t);
+    else groups.push({ meso: t.meso, weeks: [t] });
+  }
+  const best = bestPerMesocycle(v, id);
+
+  return (
+    <>
+      <Headline tops={tops} suffix="all-time" />
+      <p className="mt-2 text-dusk">
+        Best ever <span className="font-mono text-ink">{kg(pr.top.weight_kg)} × {pr.top.reps}</span> · M{pr.meso.number} week {pr.week}
+      </p>
+      <TopWeightChart slots={tops.length} ticks={ticks} dividers={dividers}
+        points={tops.map((t, i) => ({ x: i, kg: t.top.weight_kg, reps: t.top.reps, tag: `M${t.meso.number} W${t.week}` }))}
+        label={`Top weight per week across all mesocycles: ${tops.map((t) => `mesocycle ${t.meso.number} week ${t.week} ${kg(t.top.weight_kg)} kg`).join(", ")}`} />
+
+      {best.length > 1 && (
         <>
           <h2 className="mt-8 text-sm uppercase tracking-widest text-dusk">Best per mesocycle</h2>
           <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
@@ -67,6 +129,15 @@ function ProgressView({ v, id }: { v: Snapshot; id: string }) {
           </div>
         </>
       )}
-    </main>
+
+      {groups.map((g) => (
+        <section key={g.meso.id}>
+          <h2 className="mt-8 text-sm uppercase tracking-widest text-dusk">Mesocycle {g.meso.number}</h2>
+          <ul className="mt-2 divide-y divide-line border-y border-line">
+            {g.weeks.map((t) => <HistoryRow key={t.week} t={t} />)}
+          </ul>
+        </section>
+      ))}
+    </>
   );
 }

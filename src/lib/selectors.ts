@@ -1,4 +1,5 @@
-import type { DayExercise, Exercise, Mesocycle, Session, SetLog, Snapshot, WorkoutDay } from "./types";
+import { exerciseLabel } from "./format";
+import type { DayExercise, Exercise, Gym, Mesocycle, Session, SessionExercise, SetLog, Snapshot, WorkoutDay } from "./types";
 
 // Selectors are pure functions of the merged view. Indexes are memoised per view object,
 // which changes identity on every write, so they never go stale.
@@ -7,8 +8,10 @@ type Index = {
   day: Map<string, WorkoutDay>;
   meso: Map<string, Mesocycle>;
   session: Map<string, Session>;
+  gym: Map<string, Gym>;
   setsBySession: Map<string, SetLog[]>;
   setsByExercise: Map<string, SetLog[]>;
+  exercisesBySession: Map<string, SessionExercise[]>;
 };
 const cache = new WeakMap<Snapshot, Index>();
 
@@ -31,8 +34,10 @@ export function index(v: Snapshot): Index {
       day: new Map(v.workout_days.map((d) => [d.id, d])),
       meso: new Map(v.mesocycles.map((m) => [m.id, m])),
       session: new Map(v.sessions.map((s) => [s.id, s])),
+      gym: new Map(v.gyms.map((g) => [g.id, g])),
       setsBySession: group(v.set_logs, (s) => s.session_id),
       setsByExercise: group(v.set_logs, (s) => s.exercise_id),
+      exercisesBySession: group(v.session_exercises, (s) => s.session_id),
     };
     cache.set(v, ix);
   }
@@ -40,11 +45,13 @@ export function index(v: Snapshot): Index {
 }
 
 /**
- * Chronological order of sessions. Imported sessions have no timestamps, so order is
- * mesocycle number → week → day position, with started_at only as a tie-breaker.
+ * Chronological order of sessions, by start time. Imported sessions have no timestamps: they
+ * sort before everything logged in the app, among themselves by mesocycle → week → day.
  */
-function sessionRank(ix: Index, s: Session): [number, number, number, string] {
-  return [ix.meso.get(s.mesocycle_id)?.number ?? 0, s.week, ix.day.get(s.workout_day_id)?.position ?? 0, s.started_at ?? ""];
+function sessionRank(ix: Index, s: Session): [string, number, number, number] {
+  const meso = s.mesocycle_id ? ix.meso.get(s.mesocycle_id)?.number : undefined;
+  const day = s.workout_day_id ? ix.day.get(s.workout_day_id)?.position : undefined;
+  return [s.started_at ?? "", meso ?? 0, s.week ?? 0, day ?? 0];
 }
 function compareRank(a: ReturnType<typeof sessionRank>, b: ReturnType<typeof sessionRank>) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
@@ -84,6 +91,52 @@ export const planOf = (v: Snapshot, dayId: string): DayExercise[] =>
 export const sessionFor = (v: Snapshot, dayId: string, week: number) =>
   v.sessions.find((s) => s.workout_day_id === dayId && s.week === week);
 
+/** A session with no plan day: started from Today, exercises added on the fly. */
+export const isFreestyle = (s: Session) => s.workout_day_id === null;
+
+/**
+ * Exercises of a freestyle session in order. Duplicates (two devices adding the same one
+ * offline) collapse to the first; exercises with sets but no row are appended.
+ */
+export function sessionExercises(v: Snapshot, sessionId: string): { exercise_id: string; row: SessionExercise | null }[] {
+  const ix = index(v);
+  const rows = [...(ix.exercisesBySession.get(sessionId) ?? [])].sort((a, b) => a.position - b.position);
+  const out: { exercise_id: string; row: SessionExercise | null }[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (seen.has(r.exercise_id)) continue;
+    seen.add(r.exercise_id);
+    out.push({ exercise_id: r.exercise_id, row: r });
+  }
+  for (const set of setsIn(v, sessionId)) {
+    if (seen.has(set.exercise_id)) continue;
+    seen.add(set.exercise_id);
+    out.push({ exercise_id: set.exercise_id, row: null });
+  }
+  return out;
+}
+
+/** The unfinished freestyle session to resume, if any (the latest one). */
+export function openFreestyle(v: Snapshot): Session | null {
+  let best: Session | null = null;
+  for (const s of v.sessions) {
+    if (!isFreestyle(s) || s.finished_at) continue;
+    if (!best || (s.started_at ?? "") > (best.started_at ?? "")) best = s;
+  }
+  return best;
+}
+
+/** The gym of the most recent session that had one: the default for a new workout. */
+export function lastGymId(v: Snapshot): string | null {
+  const ix = index(v);
+  let best: Session | null = null;
+  for (const s of v.sessions) {
+    if (!s.gym_id || !ix.gym.has(s.gym_id)) continue;
+    if (!best || (s.started_at ?? "") > (best.started_at ?? "")) best = s;
+  }
+  return best?.gym_id ?? null;
+}
+
 /** A session only counts once it has at least one logged set. */
 export const isDone = (v: Snapshot, s: Session | undefined) => Boolean(s && setsIn(v, s.id).length);
 
@@ -98,7 +151,8 @@ export function nextSlot(v: Snapshot): { meso: Mesocycle; day: WorkoutDay; week:
   if (!days.length) return null;
   let latest: { week: number; pos: number } | null = null;
   for (const s of v.sessions) {
-    if (s.mesocycle_id !== meso.id || !isDone(v, s)) continue;
+    // Freestyle sessions have no slot, so they never move "Next" or mark slots skipped.
+    if (s.mesocycle_id !== meso.id || s.workout_day_id === null || s.week === null || !isDone(v, s)) continue;
     const pos = days.findIndex((d) => d.id === s.workout_day_id);
     if (!latest || s.week > latest.week || (s.week === latest.week && pos > latest.pos)) latest = { week: s.week, pos };
   }
@@ -134,6 +188,7 @@ export function slotState(v: Snapshot, meso: Mesocycle, day: WorkoutDay, week: n
   return before ? "skipped" : "upcoming";
 }
 
+/** Logged sessions of one week, including freestyle sessions that count toward it. */
 export function weekSessions(v: Snapshot, mesoId: string, week: number) {
   return v.sessions.filter((s) => s.mesocycle_id === mesoId && s.week === week && isDone(v, s));
 }
@@ -182,32 +237,57 @@ export const parseRange = (s: string | null): Range => (s === "lifetime" ? "life
 const better = (a: SetLog, b: SetLog | undefined) =>
   !b || a.weight_kg > b.weight_kg || (a.weight_kg === b.weight_kg && a.reps > b.reps);
 
-export type WeekTop = { meso: Mesocycle; week: number; top: SetLog; sets: SetLog[] };
+const earliest = (a: string | null, b: string | null) => (a && b ? (a < b ? a : b) : (a ?? b));
 
 /**
- * Every (mesocycle, week) the exercise was trained, oldest first: the session whose top
- * set was best that week (an exercise can appear on several days), with that session's
- * sets for the history line.
+ * One point of progress. Sessions in a mesocycle are bucketed per (mesocycle, week); a
+ * freestyle session outside any mesocycle is its own bucket, with meso and week null.
+ */
+export type WeekTop = {
+  key: string;
+  meso: Mesocycle | null;
+  week: number | null;
+  /** Earliest start time in the bucket (null for imported history). */
+  at: string | null;
+  top: SetLog;
+  sets: SetLog[];
+};
+
+/**
+ * Every week (or unattached freestyle session) the exercise was trained, oldest first: the
+ * session whose top set was best in that bucket (an exercise can appear on several days),
+ * with that session's sets for the history line.
  */
 export function lifetimeTops(v: Snapshot, exerciseId: string): WeekTop[] {
   const ix = index(v);
-  const byWeek = new Map<string, WeekTop>();
+  const buckets = new Map<string, WeekTop>();
   for (const set of ix.setsByExercise.get(exerciseId) ?? []) {
     const s = ix.session.get(set.session_id);
-    const meso = s && ix.meso.get(s.mesocycle_id);
-    if (!s || !meso) continue;
-    const key = `${meso.id}:${s.week}`;
-    const cur = byWeek.get(key);
+    if (!s) continue;
+    const meso = s.mesocycle_id ? ix.meso.get(s.mesocycle_id) ?? null : null;
+    if (s.mesocycle_id && !meso) continue; // mesocycle not downloaded yet
+    const key = meso ? `${meso.id}:${s.week}` : `free:${s.id}`;
+    const cur = buckets.get(key);
+    const at = earliest(cur?.at ?? null, s.started_at);
     if (!cur || better(set, cur.top)) {
-      byWeek.set(key, { meso, week: s.week, top: set, sets: setsIn(v, s.id, exerciseId) });
+      buckets.set(key, { key, meso, week: meso ? s.week : null, at, top: set, sets: setsIn(v, s.id, exerciseId) });
+    } else {
+      cur.at = at;
     }
   }
-  return [...byWeek.values()].sort((a, b) => a.meso.number - b.meso.number || a.week - b.week);
+  return [...buckets.values()].sort(
+    (a, b) =>
+      (a.at ?? "").localeCompare(b.at ?? "") ||
+      (a.meso?.number ?? 0) - (b.meso?.number ?? 0) ||
+      (a.week ?? 0) - (b.week ?? 0),
+  );
 }
 
-/** The weeks of one mesocycle from lifetimeTops. */
+/** The weeks of one mesocycle from lifetimeTops, in week order. */
 export const weeklyTops = (v: Snapshot, exerciseId: string, mesoId: string) =>
-  lifetimeTops(v, exerciseId).filter((t) => t.meso.id === mesoId);
+  lifetimeTops(v, exerciseId)
+    .filter((t) => t.meso?.id === mesoId)
+    .sort((a, b) => (a.week ?? 0) - (b.week ?? 0));
 
 /** Best top set ever, with the week it happened in. */
 export const allTimeBest = (tops: WeekTop[]) =>
@@ -217,17 +297,17 @@ export const allTimeBest = (tops: WeekTop[]) =>
 export function bestPerMesocycle(v: Snapshot, exerciseId: string) {
   const best = new Map<string, WeekTop>();
   for (const t of lifetimeTops(v, exerciseId)) {
-    if (better(t.top, best.get(t.meso.id)?.top)) best.set(t.meso.id, t);
+    if (t.meso && better(t.top, best.get(t.meso.id)?.top)) best.set(t.meso.id, t);
   }
-  return [...best.values()].map((t) => ({ meso: t.meso, kg: t.top.weight_kg }));
+  return [...best.values()].map((t) => ({ meso: t.meso!, kg: t.top.weight_kg }));
 }
 
 /** The mesocycle to chart: the active one if it has data, else the latest one that does. */
 export function progressMesocycle(v: Snapshot, exerciseId: string): Mesocycle | null {
   const active = activeMesocycle(v);
   const tops = lifetimeTops(v, exerciseId);
-  if (active && tops.some((t) => t.meso.id === active.id)) return active;
-  return tops.at(-1)?.meso ?? active;
+  if (active && tops.some((t) => t.meso?.id === active.id)) return active;
+  return [...tops].reverse().find((t) => t.meso)?.meso ?? active;
 }
 
 /** The weeks progress is measured over for a range. */
@@ -251,17 +331,20 @@ export function topMover(v: Snapshot, exerciseIds: string[], range: Range, meso:
 }
 
 /**
- * Exercises listed on Stats: the active plan in order, and for lifetime also anything
- * trained in earlier mesocycles, alphabetically after the plan.
+ * Exercises listed on Stats: the active plan in order, then (alphabetically) anything else
+ * trained in this mesocycle's freestyle sessions, or for lifetime anything ever trained.
  */
 export function statsExercises(v: Snapshot, meso: Mesocycle, range: Range): Exercise[] {
   const ix = index(v);
   const planned = [...new Set(daysOf(v, meso.id).flatMap((d) => planOf(v, d.id).map((p) => p.exercise_id)))];
   const list = planned.map((id) => ix.exercise.get(id)).filter((e): e is Exercise => Boolean(e));
-  if (range === "meso") return list;
   const seen = new Set(planned);
-  const past = v.exercises
-    .filter((e) => !seen.has(e.id) && ix.setsByExercise.has(e.id))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  return [...list, ...past];
+  const inRange = (id: string) =>
+    range === "lifetime"
+      ? ix.setsByExercise.has(id)
+      : (ix.setsByExercise.get(id) ?? []).some((set) => ix.session.get(set.session_id)?.mesocycle_id === meso.id);
+  const extra = v.exercises
+    .filter((e) => !seen.has(e.id) && inRange(e.id))
+    .sort((a, b) => a.name.localeCompare(b.name) || exerciseLabel(a).localeCompare(exerciseLabel(b)));
+  return [...list, ...extra];
 }

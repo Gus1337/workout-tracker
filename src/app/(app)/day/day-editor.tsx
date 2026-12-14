@@ -4,13 +4,16 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { BackIcon } from "@/components/icons";
+import { ExerciseForm } from "@/components/exercise-form";
+import { IconBtn } from "@/components/icon-btn";
 import { Stepper } from "@/components/stepper";
 import { SyncBadge } from "@/components/sync-badge";
 import { WithData } from "@/components/with-data";
+import { exerciseLabel } from "@/lib/format";
 import {
-  addDayExercise, blankExercise, moveDayExercise, removeDayExercise, saveExercise, updateDayExercise,
+  addDayExercise, blankExercise, moveDayExercise, removeDayExercise, updateDayExercise,
 } from "@/lib/plan-actions";
-import { index, KNOWN_MUSCLES, planOf } from "@/lib/selectors";
+import { index, planOf } from "@/lib/selectors";
 import type { DayExercise, Exercise, Snapshot } from "@/lib/types";
 
 export function DayEditor() {
@@ -45,14 +48,14 @@ function Editor({ v, dayId }: { v: Snapshot; dayId: string }) {
                 <span className="mt-0.5 w-5 font-mono text-dusk">{String.fromCharCode(65 + i)}</span>
                 <button type="button" className="min-w-0 flex-1 text-left font-semibold leading-snug"
                   onClick={() => setOpen(open === p.id ? null : p.id)}>
-                  {e.name}
+                  {exerciseLabel(e)}
                   <span className="block text-sm font-normal text-dusk">
                     {e.primary_muscle}{e.secondary_muscle ? ` · ${e.secondary_muscle}` : ""} · {open === p.id ? "close" : "edit"}
                   </span>
                 </button>
                 <IconBtn label="Move up" disabled={i === 0} onClick={() => moveDayExercise(p, -1)}>↑</IconBtn>
                 <IconBtn label="Move down" disabled={i === plan.length - 1} onClick={() => moveDayExercise(p, 1)}>↓</IconBtn>
-                <IconBtn label="Remove" onClick={() => confirm(`Remove ${e.name} from this day?`) && removeDayExercise(p)}>✕</IconBtn>
+                <IconBtn label="Remove" onClick={() => confirm(`Remove ${exerciseLabel(e)} from this day?`) && removeDayExercise(p)}>✕</IconBtn>
               </div>
               <PlanFields item={p} />
               {open === p.id && <ExerciseForm v={v} exercise={e} onDone={() => setOpen(null)} />}
@@ -77,67 +80,10 @@ function PlanFields({ item }: { item: DayExercise }) {
   );
 }
 
-/** Library exercise settings. Changes apply everywhere the exercise is used. */
-function ExerciseForm({ v, exercise, onDone }: { v: Snapshot; exercise: Exercise; onDone: (e: Exercise) => void }) {
-  const [e, setE] = useState(exercise);
-  const [error, setError] = useState("");
-  const muscles = [...new Set([...KNOWN_MUSCLES, ...v.exercises.flatMap((x) => [x.primary_muscle, x.secondary_muscle ?? ""])])].filter(Boolean);
-  const defaultRest = v.settings?.rest_seconds ?? 120;
-  const field = "h-12 w-full rounded-2xl bg-bg px-3 text-ink outline-none focus:ring-2 focus:ring-lavender";
-
-  async function save() {
-    try {
-      await saveExercise(e);
-      onDone(e);
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }
-
-  return (
-    <div className="mt-4 space-y-3 border-t border-line pt-4">
-      <label className="block text-sm text-dusk">Name
-        <input className={field} value={e.name} onChange={(x) => setE({ ...e, name: x.target.value })} />
-      </label>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="block text-sm text-dusk">Primary
-          <select className={field} value={e.primary_muscle} onChange={(x) => setE({ ...e, primary_muscle: x.target.value })}>
-            {muscles.map((m) => <option key={m}>{m}</option>)}
-          </select>
-        </label>
-        <label className="block text-sm text-dusk">Secondary
-          <select className={field} value={e.secondary_muscle ?? ""} onChange={(x) => setE({ ...e, secondary_muscle: x.target.value || null })}>
-            <option value="">None</option>
-            {muscles.map((m) => <option key={m}>{m}</option>)}
-          </select>
-        </label>
-      </div>
-      <div className="grid grid-cols-2 gap-2 text-sm text-dusk">
-        <div>Weight step (kg)
-          <Stepper label="Weight step" decimals value={e.weight_step} step={0.25}
-            onChange={(n) => n > 0 && setE({ ...e, weight_step: n })} />
-        </div>
-        <div>Rest (s){e.rest_seconds === null && <span> · default</span>}
-          <Stepper label="Rest seconds" value={e.rest_seconds ?? defaultRest} step={15}
-            onChange={(n) => setE({ ...e, rest_seconds: n })} />
-        </div>
-      </div>
-      {e.rest_seconds !== null && (
-        <button type="button" className="h-11 text-sm text-dusk underline" onClick={() => setE({ ...e, rest_seconds: null })}>
-          Use default rest ({defaultRest} s)
-        </button>
-      )}
-      <p className="text-xs text-dusk">Changes apply everywhere this exercise is used, including history.</p>
-      {error && <p className="text-sm text-red-700">{error}</p>}
-      <button type="button" onClick={save} className="h-12 w-full rounded-2xl bg-prussian font-semibold text-white">Save exercise</button>
-    </div>
-  );
-}
-
 function AddExercise({ v, dayId, plan }: { v: Snapshot; dayId: string; plan: DayExercise[] }) {
   const [creating, setCreating] = useState<Exercise | null>(null);
   const used = new Set(plan.map((p) => p.exercise_id));
-  const options = v.exercises.filter((e) => !used.has(e.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const options = v.exercises.filter((e) => !used.has(e.id)).sort((a, b) => exerciseLabel(a).localeCompare(exerciseLabel(b)));
 
   return (
     <div className="mt-6 space-y-3">
@@ -152,7 +98,7 @@ function AddExercise({ v, dayId, plan }: { v: Snapshot; dayId: string; plan: Day
       >
         <option value="">+ Add exercise…</option>
         <option value="__new">New exercise…</option>
-        {options.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+        {options.map((e) => <option key={e.id} value={e.id}>{exerciseLabel(e)}</option>)}
       </select>
       {creating && (
         <div className="rounded-3xl bg-card p-4">
@@ -161,14 +107,5 @@ function AddExercise({ v, dayId, plan }: { v: Snapshot; dayId: string; plan: Day
         </div>
       )}
     </div>
-  );
-}
-
-function IconBtn({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
-  return (
-    <button type="button" aria-label={label} disabled={disabled} onClick={onClick}
-      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-dusk disabled:opacity-30">
-      {children}
-    </button>
   );
 }

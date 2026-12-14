@@ -3,7 +3,8 @@
 import { useState } from "react";
 
 type Props = {
-  value: number;
+  /** null shows an empty field (nothing entered yet); − and + then start from 0. */
+  value: number | null;
   step: number;
   onChange: (v: number) => void;
   decimals?: boolean;
@@ -19,7 +20,7 @@ export function Stepper({ value, step, onChange, decimals = false, label, dim }:
 
   const commit = () => {
     if (text === null) return;
-    const n = Number(text.replace(",", "."));
+    const n = text.trim() === "" ? NaN : Number(text.replace(",", "."));
     if (Number.isFinite(n) && n >= 0) onChange(decimals ? round(n) : Math.round(n));
     setText(null);
   };
@@ -28,21 +29,22 @@ export function Stepper({ value, step, onChange, decimals = false, label, dim }:
   return (
     <div className="flex h-14 min-w-0 items-center rounded-2xl bg-card">
       <button type="button" aria-label={`Decrease ${label}`} className={btn}
-        onClick={() => onChange(Math.max(0, round(value - step)))}>
+        onClick={() => onChange(Math.max(0, round((value ?? 0) - step)))}>
         −
       </button>
       <input
         aria-label={label}
         inputMode={decimals ? "decimal" : "numeric"}
         className={`min-w-0 flex-1 bg-transparent text-center font-mono text-xl outline-none ${dim ? "text-dusk" : "text-ink"}`}
-        value={text ?? String(round(value))}
-        onFocus={(e) => { setText(String(round(value))); e.currentTarget.select(); }}
+        placeholder="–"
+        value={text ?? (value === null ? "" : String(round(value)))}
+        onFocus={(e) => { setText(value === null ? "" : String(round(value))); e.currentTarget.select(); }}
         onChange={(e) => setText(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
       <button type="button" aria-label={`Increase ${label}`} className={btn}
-        onClick={() => onChange(round(value + step))}>
+        onClick={() => onChange(round((value ?? 0) + step))}>
         +
       </button>
     </div>

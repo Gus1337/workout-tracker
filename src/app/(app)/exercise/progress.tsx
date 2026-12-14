@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { ExerciseForm } from "@/components/exercise-form";
 import { BackIcon } from "@/components/icons";
 import { RangeToggle, useRange } from "@/components/range-toggle";
 import { WithData } from "@/components/with-data";
@@ -10,28 +12,55 @@ import {
   allTimeBest, bestPerMesocycle, index, isFreestyle, lifetimeTops, progressMesocycle, weeklyTops, weightChange, type WeekTop,
 } from "@/lib/selectors";
 import type { Mesocycle, Snapshot } from "@/lib/types";
+import { setArchived } from "@/lib/plan-actions";
+import { ExerciseLibrary } from "./library";
 import { TopWeightChart, type ChartTick } from "./top-weight-chart";
 
+/** /exercise is the library; /exercise?id=<id> is one exercise's progress and settings. */
 export function Progress() {
-  const id = useSearchParams().get("id") ?? "";
-  return <WithData>{(v) => <ProgressView v={v} id={id} />}</WithData>;
+  const id = useSearchParams().get("id");
+  if (!id) return <ExerciseLibrary />;
+  return <WithData>{(v) => <ProgressView key={id} v={v} id={id} />}</WithData>;
 }
 
 function ProgressView({ v, id }: { v: Snapshot; id: string }) {
   const router = useRouter();
   const [range, setRange] = useRange();
-  const exercise = index(v).exercise.get(id);
+  const [editing, setEditing] = useState(false);
+  const ix = index(v);
+  const exercise = ix.exercise.get(id);
   if (!exercise) return <main className="px-6 pt-16 text-dusk">Exercise not found.</main>;
   const meso = progressMesocycle(v, id);
+  const gym = exercise.gym_id ? ix.gym.get(exercise.gym_id)?.name : undefined;
 
   return (
     <main className="mx-auto w-full max-w-md px-6 pb-12 pt-[max(1rem,env(safe-area-inset-top))]">
-      <button type="button" aria-label="Back" onClick={() => router.back()} className="-ml-3 flex h-12 w-11 items-center justify-center text-dusk">
-        <BackIcon />
-      </button>
+      <div className="flex h-12 items-center justify-between">
+        <button type="button" aria-label="Back" onClick={() => router.back()} className="-ml-3 flex h-12 w-11 items-center justify-center text-dusk">
+          <BackIcon />
+        </button>
+        <button type="button" onClick={() => setEditing(!editing)} className="-mr-1 h-11 px-1 font-semibold text-prussian">
+          {editing ? "Close" : "Edit"}
+        </button>
+      </div>
       <h1 className="mt-2 text-4xl font-bold leading-tight tracking-tight">{exerciseLabel(exercise)}</h1>
+      {exercise.archived && <p className="mt-1 text-sm font-medium text-dusk">Archived · hidden from the library and pickers</p>}
+      {editing && (
+        <div className="mt-4 rounded-3xl bg-card p-4">
+          <ExerciseForm v={v} exercise={exercise} onDone={() => setEditing(false)} />
+          <button type="button" className="mt-3 h-11 w-full text-sm text-dusk"
+            onClick={() => {
+              if (exercise.archived || confirm(`Archive ${exerciseLabel(exercise)}? It disappears from the library and pickers; its history stays.`)) {
+                void setArchived(exercise, !exercise.archived);
+                setEditing(false);
+              }
+            }}>
+            {exercise.archived ? "Restore exercise" : "Archive exercise"}
+          </button>
+        </div>
+      )}
       <p className="mt-1 text-dusk">
-        {exercise.primary_muscle} · top set per week
+        {exercise.primary_muscle}{gym ? ` · ${gym}` : ""} · top set per week
         {range === "lifetime" ? " · all mesocycles" : meso ? ` · Mesocycle ${meso.number}` : ""}
       </p>
       <RangeToggle value={range} onChange={setRange} className="mt-5" />

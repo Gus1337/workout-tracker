@@ -11,7 +11,7 @@ import type { Exercise, Session, SessionExercise, SetLog, Snapshot } from "./typ
 // freestyle outside any mesocycle, in that order in time.
 
 const ex = (id: string, primary: string, variant = ""): Exercise => ({
-  id, name: id, variant, gym_id: null, primary_muscle: primary, secondary_muscle: null, weight_step: 2.5, rest_seconds: null,
+  id, name: id, variant, gym_id: null, archived: false, primary_muscle: primary, secondary_muscle: null, weight_step: 2.5, rest_seconds: null,
 });
 const session = (id: string, p: Partial<Session>): Session => ({
   id, mesocycle_id: null, workout_day_id: null, week: null, gym_id: null, started_at: null, finished_at: null, ...p,

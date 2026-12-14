@@ -97,7 +97,9 @@ function normalize(snap: Snapshot): Snapshot {
   return out;
 }
 
-const withExerciseDefaults = (e: Exercise): Exercise => ({ ...e, variant: e.variant ?? "", gym_id: e.gym_id ?? null });
+const withExerciseDefaults = (e: Exercise): Exercise => ({
+  ...e, variant: e.variant ?? "", gym_id: e.gym_id ?? null, archived: e.archived ?? false,
+});
 const withSessionDefaults = (s: Session): Session => ({ ...s, gym_id: s.gym_id ?? null });
 
 /** The same defaults for rows still queued by an older app version. */

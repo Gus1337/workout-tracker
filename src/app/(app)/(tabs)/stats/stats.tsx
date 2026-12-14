@@ -19,7 +19,14 @@ const signed = (n: number) => `${n > 0 ? "+" : "−"}${kg(Math.abs(n))}`;
 function StatsView({ v }: { v: Snapshot }) {
   const [range, setRange] = useRange();
   const meso = activeMesocycle(v);
-  if (!meso) return <main className="px-6 pt-16 text-dusk">No active mesocycle.</main>;
+  if (!meso) {
+    return (
+      <main className="px-6 pt-16 text-dusk">
+        No active mesocycle.
+        <LibraryLink />
+      </main>
+    );
+  }
   const week = currentWeek(v, meso);
   const rows = volume(v, meso, week);
   const exercises = statsExercises(v, meso, range);
@@ -64,7 +71,7 @@ function StatsView({ v }: { v: Snapshot }) {
       )}
 
       {/* Mesocycle: latest top set. Lifetime: best set ever. Both with the change over the range. */}
-      <ul className="mb-8 mt-4 divide-y divide-line border-y border-line">
+      <ul className="mb-4 mt-4 divide-y divide-line border-y border-line">
         {exercises.map((e) => {
           const tops = rangeTops(v, e.id, range, meso);
           const top = range === "lifetime" ? allTimeBest(tops)?.top : tops.at(-1)?.top;
@@ -82,6 +89,15 @@ function StatsView({ v }: { v: Snapshot }) {
           );
         })}
       </ul>
+      <LibraryLink />
     </main>
+  );
+}
+
+function LibraryLink() {
+  return (
+    <Link href="/exercise" className="mb-8 mt-2 flex h-14 items-center justify-between rounded-3xl bg-card px-5 font-semibold text-ink">
+      All exercises <ChevronIcon />
+    </Link>
   );
 }

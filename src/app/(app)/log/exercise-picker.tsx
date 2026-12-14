@@ -32,7 +32,7 @@ export function ExercisePicker({
 
   const q = query.trim().toLowerCase();
   const matches = v.exercises
-    .filter((e) => !exclude.has(e.id))
+    .filter((e) => !e.archived && !exclude.has(e.id))
     .filter((e) => !q || [exerciseLabel(e), e.primary_muscle, gymName(e) ?? ""].some((s) => s.toLowerCase().includes(q)))
     .map((e) => ({ e, group: group(e), last: lastTrained(e.id) }))
     .sort((a, b) => a.group - b.group || b.last.localeCompare(a.last) || exerciseLabel(a.e).localeCompare(exerciseLabel(b.e)));

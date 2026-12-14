@@ -7,6 +7,8 @@ export type Exercise = {
   variant: string;
   /** Home gym: the picker lists these first when training there. */
   gym_id: string | null;
+  /** Hidden from the library and pickers; history is kept. */
+  archived: boolean;
   primary_muscle: string;
   secondary_muscle: string | null;
   weight_step: number;

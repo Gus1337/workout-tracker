@@ -3,6 +3,10 @@
 export type Exercise = {
   id: string;
   name: string;
+  /** Machine / brand / gym, e.g. "Hammer Strength". '' when none. Part of the unique key. */
+  variant: string;
+  /** Home gym: the picker lists these first when training there. */
+  gym_id: string | null;
   primary_muscle: string;
   secondary_muscle: string | null;
   weight_step: number;
@@ -29,14 +33,24 @@ export type DayExercise = {
   rep_max: number;
 };
 
+export type Gym = { id: string; name: string };
+
+/**
+ * planned:   mesocycle + week + day
+ * freestyle: no day; mesocycle + week when it counts toward a mesocycle, else all null
+ */
 export type Session = {
   id: string;
-  mesocycle_id: string;
-  workout_day_id: string;
-  week: number;
+  mesocycle_id: string | null;
+  workout_day_id: string | null;
+  week: number | null;
+  gym_id: string | null;
   started_at: string | null;
   finished_at: string | null;
 };
+
+/** An exercise added to a freestyle session (its order before any set exists). */
+export type SessionExercise = { id: string; session_id: string; exercise_id: string; position: number };
 
 export type SetLog = {
   id: string;
@@ -57,6 +71,8 @@ export type Tables = {
   day_exercises: DayExercise;
   sessions: Session;
   set_logs: SetLog;
+  gyms: Gym;
+  session_exercises: SessionExercise;
 };
 export type Table = keyof Tables;
 

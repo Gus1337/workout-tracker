@@ -11,7 +11,7 @@
  */
 import { createStore, get, set, del, type UseStore } from "idb-keyval";
 import { createClient } from "@/lib/supabase/client";
-import type { Settings, Snapshot, Table, Tables } from "@/lib/types";
+import type { Exercise, Session, Settings, Snapshot, Table, Tables } from "@/lib/types";
 
 /** user_settings is a single row keyed by user_id (filled in by the DB), not by id. */
 type OpTable = Table | "user_settings";
@@ -39,7 +39,9 @@ export type State = {
   signedOut: boolean;
 };
 
-const TABLES: Table[] = ["exercises", "mesocycles", "workout_days", "day_exercises", "sessions", "set_logs"];
+const TABLES: Table[] = [
+  "exercises", "mesocycles", "workout_days", "day_exercises", "sessions", "set_logs", "gyms", "session_exercises",
+];
 const PULL_EVERY_MS = 60_000;
 const RETRY_EVERY_MS = 15_000;
 
@@ -82,6 +84,30 @@ const store = () => (kv ??= createStore("workout-tracker", "kv"));
 const persistOutbox = () => set("outbox", state.outbox, store());
 const persistSnapshot = () => set("snapshot", state.snapshot, store());
 
+/**
+ * A snapshot saved by an older app version lacks newer tables and columns. Fill them in so
+ * the app works offline before its first pull (which replaces the snapshot entirely).
+ */
+function normalize(snap: Snapshot): Snapshot {
+  const out = { ...snap };
+  const tables = out as Record<Table, unknown[] | undefined>;
+  for (const t of TABLES) tables[t] ??= [];
+  out.exercises = out.exercises.map(withExerciseDefaults);
+  out.sessions = out.sessions.map(withSessionDefaults);
+  return out;
+}
+
+const withExerciseDefaults = (e: Exercise): Exercise => ({ ...e, variant: e.variant ?? "", gym_id: e.gym_id ?? null });
+const withSessionDefaults = (s: Session): Session => ({ ...s, gym_id: s.gym_id ?? null });
+
+/** The same defaults for rows still queued by an older app version. */
+function normalizeOp(op: Op): Op {
+  if (op.kind !== "upsert") return op;
+  if (op.table === "exercises") return { ...op, row: withExerciseDefaults(op.row as Exercise) };
+  if (op.table === "sessions") return { ...op, row: withSessionDefaults(op.row as Session) };
+  return op;
+}
+
 // ───────────────────────── Public API ─────────────────────────
 let started = false;
 
@@ -93,7 +119,7 @@ export async function start() {
     get<Snapshot>("snapshot", store()),
     get<Op[]>("outbox", store()),
   ]);
-  setState({ loaded: true, snapshot: snapshot ?? null, outbox: outbox ?? [] });
+  setState({ loaded: true, snapshot: snapshot ? normalize(snapshot) : null, outbox: (outbox ?? []).map(normalizeOp) });
 
   // Ask the browser not to evict our data under storage pressure.
   navigator.storage?.persist?.().catch(() => {});
@@ -190,7 +216,24 @@ function isTransient(status: number) {
   return !status || status >= 500 || status === 401 || status === 408 || status === 429;
 }
 
+/**
+ * Send the outbox in order. A write can depend on one queued *after* it: e.g. a gym created
+ * mid-workout, then set on the session whose upsert sits earlier in the queue (collapsing
+ * keeps the original position). It fails the foreign key once, so while a pass both applies
+ * and rejects writes, run another; a rejection that persists stays flagged.
+ */
 async function flush(supabase: Client): Promise<"ok" | "offline"> {
+  for (let pass = 0; pass < 5; pass++) {
+    const result = await flushOnce(supabase);
+    if (result === "offline") return "offline";
+    if (!result.applied || !result.rejected) break;
+  }
+  return "ok";
+}
+
+async function flushOnce(supabase: Client): Promise<"offline" | { applied: number; rejected: number }> {
+  let applied = 0;
+  let rejected = 0;
   for (const op of [...state.outbox]) {
     const query = supabase.from(op.table);
     const res =
@@ -205,11 +248,13 @@ async function flush(supabase: Client): Promise<"ok" | "offline"> {
       const snapshot = state.snapshot ? applyOp(state.snapshot, op) : state.snapshot;
       setState({ snapshot, outbox: state.outbox.filter((o) => o.seq !== op.seq) });
       await Promise.all([persistOutbox(), persistSnapshot()]);
+      applied++;
       continue;
     }
     if (isTransient(res.status)) return "offline";
 
     // Rejected (e.g. constraint violation). Keep it visible; never silently drop a set.
+    rejected++;
     setState({
       outbox: state.outbox.map((o) =>
         o.seq === op.seq ? { ...o, attempts: o.attempts + 1, error: res.error.message } : o,
@@ -217,7 +262,7 @@ async function flush(supabase: Client): Promise<"ok" | "offline"> {
     });
     await persistOutbox();
   }
-  return "ok";
+  return { applied, rejected };
 }
 
 async function fetchAll<T extends Table>(supabase: Client, table: T): Promise<Tables[T][] | null> {

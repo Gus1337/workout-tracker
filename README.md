@@ -34,10 +34,14 @@ Personal files live in `data/`, which is gitignored:
 
 1. **Create a project** at [supabase.com](https://supabase.com). Copy the URL and keys from
    *Project Settings → API Keys* into `.env.local`.
-2. **Run the schema.** Open *SQL Editor → New query*, paste
-   `supabase/migrations/20261103000001_init.sql`, and run it. This creates the tables, indexes,
-   RLS policies, and a sign-up allowlist trigger.
+2. **Run the schema.** Open *SQL Editor → New query*, then paste and run each file in
+   `supabase/migrations/` in name order:
+   - `20261103000001_init.sql`: tables, indexes, RLS policies and a sign-up allowlist trigger
+   - `20261215000001_freestyle.sql`: freestyle workouts, gyms and exercise variants
+
    (With the Supabase CLI you can run `supabase link` and then `supabase db push`.)
+   **Run a new migration before deploying the app version that needs it.** Otherwise Supabase
+   rejects the new kind of write and it stays (red) in the outbox.
 3. **Allow your email.** In the SQL Editor, run:
    ```sql
    insert into private.allowed_emails (email) values ('you@example.com');
@@ -100,6 +104,25 @@ npm run import                # write to Supabase (uses SUPABASE_SECRET_KEY)
 **Safe to re-run:** every write is an upsert on a natural key, so nothing is duplicated.
 Re-running resets Mesocycle 35's *plan* to match the sheet, but never touches sessions logged in the app.
 
+## Freestyle workouts, gyms and variants
+
+- **Freestyle workout** (Today): start a workout with no plan, add exercises as you go (search
+  the library or create one inline), and log sets as usual. It is created at Start, can be
+  resumed from Today until you finish it, and finishing with nothing logged discards it.
+  It lives at `/log?session=<id>`, so the offline shell already covers it.
+- **Counting:** with an active mesocycle, a freestyle workout counts toward its current week:
+  its sets show in Stats volume, Today's "sets logged" and the Mesocycle progress view. It never
+  moves "Next" or marks days skipped. With no active mesocycle it is stored on its own and shows
+  in Lifetime progress by date.
+- **Date and gym:** every workout (planned or freestyle) has an editable date and a gym. The
+  gym defaults to the last one used. Manage gyms in Settings, or add one from any gym picker.
+- **Variants:** an exercise can have a variant (e.g. `Chest press · Hammer Strength`) and a
+  home gym. Name + variant is unique, and each variant has its own history. The picker lists
+  the current gym's machines first.
+- **"Last time"** is the most recently started session with that exercise, planned or freestyle.
+- Not supported yet: supersets, targets for freestyle exercises, saving a freestyle workout as
+  a plan day, and adding extra exercises to a planned day's session.
+
 ## How offline logging works
 
 The phone keeps a full local copy of your data in IndexedDB (`src/lib/local/store.ts`):
@@ -129,6 +152,7 @@ anything is unsynced.
   app opens with no signal from the very first offline launch.
 - To test locally: `npm run build && npm start`, sign in, then go offline in DevTools and
   reload. (`npm run dev` deliberately skips the service worker.)
+- `npm test` runs the selector unit tests (Vitest): progress, volume, "Next" and freestyle ordering.
 
 ## Deploying to Vercel
 

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ChevronIcon } from "@/components/icons";
 import { RangeToggle, useRange, withRange } from "@/components/range-toggle";
 import { WithData } from "@/components/with-data";
-import { kg } from "@/lib/format";
+import { exerciseLabel, kg } from "@/lib/format";
 import { activeMesocycle, allTimeBest, currentWeek, rangeTops, statsExercises, topMover, volume, weightChange } from "@/lib/selectors";
 import type { Snapshot } from "@/lib/types";
 
@@ -57,7 +57,7 @@ function StatsView({ v }: { v: Snapshot }) {
         <Link href={withRange(`/exercise?id=${mover.exercise.id}`, range)} className="mt-4 flex items-center justify-between gap-4 rounded-3xl bg-card p-5">
           <span className="min-w-0">
             <span className="block text-sm text-dusk">Top mover {range === "lifetime" ? "all-time" : "this mesocycle"}</span>
-            <span className="block truncate font-semibold">{mover.exercise.name}</span>
+            <span className="block truncate font-semibold">{exerciseLabel(mover.exercise)}</span>
           </span>
           <span className="shrink-0 font-mono">+{kg(mover.delta)} kg</span>
         </Link>
@@ -72,7 +72,7 @@ function StatsView({ v }: { v: Snapshot }) {
           return (
             <li key={e.id}>
               <Link href={withRange(`/exercise?id=${e.id}`, range)} className="flex min-h-14 items-center justify-between gap-3 py-2">
-                <span className="min-w-0">{e.name}</span>
+                <span className="min-w-0">{exerciseLabel(e)}</span>
                 <span className="flex shrink-0 items-center gap-1 font-mono text-dusk">
                   {delta !== 0 && <span className="mr-1 text-sm">{signed(delta)}</span>}
                   <span className="text-ink">{top ? `${kg(top.weight_kg)} × ${top.reps}` : "–"}</span> <ChevronIcon />

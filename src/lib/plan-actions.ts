@@ -3,6 +3,7 @@
  * Ops are queued in dependency order (parents before children).
  */
 import { enqueue, getState, newId } from "./local/store";
+import { exerciseLabel } from "./format";
 import { daysOf, index, planOf } from "./selectors";
 import type { DayExercise, Exercise, Mesocycle, Snapshot } from "./types";
 
@@ -47,17 +48,26 @@ export async function addDayExercise(dayId: string, exerciseId: string) {
   });
 }
 
-/** Create or update a library exercise. Names must be unique (the DB enforces it too). */
+/**
+ * Create or update a library exercise. Name + variant must be unique (the DB enforces it
+ * too), so "Chest press · Hammer Strength" and "Chest press · PureGym" can coexist.
+ */
 export async function saveExercise(e: Exercise) {
   const name = e.name.trim();
+  const variant = (e.variant ?? "").trim(); // ?? for rows queued by an older app version
   if (!name) throw new Error("Name is required");
-  const clash = view().exercises.find((x) => x.id !== e.id && x.name.toLowerCase() === name.toLowerCase());
-  if (clash) throw new Error(`"${clash.name}" already exists`);
-  await enqueue("exercises", "upsert", { ...e, name });
+  const same = (x: Exercise) =>
+    x.id !== e.id && x.name.toLowerCase() === name.toLowerCase() && (x.variant ?? "").toLowerCase() === variant.toLowerCase();
+  const clash = view().exercises.find(same);
+  if (clash) throw new Error(`"${exerciseLabel(clash)}" already exists${variant ? "" : ". Add a variant to tell them apart"}`);
+  await enqueue("exercises", "upsert", { ...e, name, variant });
 }
 
 export function blankExercise(name = ""): Exercise {
-  return { id: newId(), name, primary_muscle: "Chest", secondary_muscle: null, weight_step: 2.5, rest_seconds: null };
+  return {
+    id: newId(), name, variant: "", gym_id: null,
+    primary_muscle: "Chest", secondary_muscle: null, weight_step: 2.5, rest_seconds: null,
+  };
 }
 
 export async function setDefaultRest(rest_seconds: number) {
@@ -89,4 +99,7 @@ export async function startNextMesocycle(from: Mesocycle): Promise<Mesocycle> {
   return next;
 }
 
-export const exerciseName = (v: Snapshot, id: string) => index(v).exercise.get(id)?.name ?? "?";
+export const exerciseName = (v: Snapshot, id: string) => {
+  const e = index(v).exercise.get(id);
+  return e ? exerciseLabel(e) : "?";
+};

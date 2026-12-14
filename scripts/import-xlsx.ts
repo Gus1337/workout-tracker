@@ -239,7 +239,7 @@ async function write(days: ParsedDay[], weekCount: number) {
       [...library.values()].map((e) => ({
         user_id, name: e.name, primary_muscle: e.primaryMuscle, secondary_muscle: e.secondaryMuscle,
       })),
-      { onConflict: "user_id,name" },
+      { onConflict: "user_id,name,variant" }, // variant defaults to '' (no variant)
     ).select("id,name"),
     "exercises",
   );

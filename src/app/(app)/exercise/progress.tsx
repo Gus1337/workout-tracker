@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BackIcon } from "@/components/icons";
 import { RangeToggle, useRange } from "@/components/range-toggle";
 import { WithData } from "@/components/with-data";
-import { kg, setsSummary } from "@/lib/format";
+import { exerciseLabel, kg, setsSummary, shortDate } from "@/lib/format";
 import {
-  allTimeBest, bestPerMesocycle, index, lifetimeTops, progressMesocycle, weeklyTops, weightChange, type WeekTop,
+  allTimeBest, bestPerMesocycle, index, isFreestyle, lifetimeTops, progressMesocycle, weeklyTops, weightChange, type WeekTop,
 } from "@/lib/selectors";
 import type { Mesocycle, Snapshot } from "@/lib/types";
 import { TopWeightChart, type ChartTick } from "./top-weight-chart";
@@ -28,7 +29,7 @@ function ProgressView({ v, id }: { v: Snapshot; id: string }) {
       <button type="button" aria-label="Back" onClick={() => router.back()} className="-ml-3 flex h-12 w-11 items-center justify-center text-dusk">
         <BackIcon />
       </button>
-      <h1 className="mt-2 text-4xl font-bold leading-tight tracking-tight">{exercise.name}</h1>
+      <h1 className="mt-2 text-4xl font-bold leading-tight tracking-tight">{exerciseLabel(exercise)}</h1>
       <p className="mt-1 text-dusk">
         {exercise.primary_muscle} · top set per week
         {range === "lifetime" ? " · all mesocycles" : meso ? ` · Mesocycle ${meso.number}` : ""}
@@ -54,11 +55,25 @@ function Headline({ tops, suffix }: { tops: WeekTop[]; suffix: string }) {
   );
 }
 
-function HistoryRow({ t }: { t: WeekTop }) {
-  return (
-    <li className="flex h-14 items-center justify-between">
-      <span className="text-dusk">Week {t.week}</span>
+/** "Week 3" in a mesocycle, else the date of the freestyle workout. */
+const when = (t: WeekTop) => (t.week ? `Week ${t.week}` : t.at ? shortDate(t.at) : "Freestyle");
+
+/** A history line; a freestyle workout's line opens it, so it can be reviewed or corrected. */
+function HistoryRow({ v, t }: { v: Snapshot; t: WeekTop }) {
+  const session = index(v).session.get(t.top.session_id);
+  const body = (
+    <>
+      <span className="text-dusk">{when(t)}{t.week && session && isFreestyle(session) ? " · freestyle" : ""}</span>
       <span className="font-mono">{setsSummary(t.sets, false)}</span>
+    </>
+  );
+  return (
+    <li>
+      {session && isFreestyle(session) ? (
+        <Link href={`/log?session=${session.id}`} className="flex h-14 items-center justify-between">{body}</Link>
+      ) : (
+        <div className="flex h-14 items-center justify-between">{body}</div>
+      )}
     </li>
   );
 }
@@ -72,12 +87,12 @@ function MesoView({ v, id, meso }: { v: Snapshot; id: string; meso: Mesocycle | 
     <>
       <Headline tops={tops} suffix="this mesocycle" />
       <TopWeightChart slots={meso.weeks} ticks={weeks}
-        points={tops.map((t) => ({ x: t.week - 1, kg: t.top.weight_kg, reps: t.top.reps }))}
+        points={tops.map((t) => ({ x: (t.week ?? 1) - 1, kg: t.top.weight_kg, reps: t.top.reps }))}
         label={`Top weight per week: ${tops.map((t) => `week ${t.week} ${kg(t.top.weight_kg)} kg`).join(", ")}`} />
 
       {/* History doubles as the chart's table view. */}
       <ul className="mt-6 divide-y divide-line border-y border-line">
-        {[...tops].reverse().map((t) => <HistoryRow key={t.week} t={t} />)}
+        {[...tops].reverse().map((t) => <HistoryRow key={t.key} v={v} t={t} />)}
       </ul>
     </>
   );
@@ -88,21 +103,24 @@ function LifetimeView({ v, id }: { v: Snapshot; id: string }) {
   const pr = allTimeBest(tops);
   if (!tops.length || !pr) return <Empty />;
 
-  // One slot per trained week; a tick and a divider where each mesocycle starts.
+  // One slot per trained week (or freestyle workout outside a mesocycle); a tick and a divider
+  // where each run of a mesocycle, or of freestyle workouts ("F"), starts.
+  const groupKey = (t: WeekTop) => t.meso?.id ?? "free";
   const ticks: ChartTick[] = [];
   const dividers: number[] = [];
   tops.forEach((t, i) => {
-    if (i > 0 && tops[i - 1].meso.id === t.meso.id) return;
-    ticks.push({ x: i, label: `M${t.meso.number}` });
+    if (i > 0 && groupKey(tops[i - 1]) === groupKey(t)) return;
+    ticks.push({ x: i, label: t.meso ? `M${t.meso.number}` : "F" });
     if (i > 0) dividers.push(i - 0.5);
   });
+  const tag = (t: WeekTop) => (t.meso ? `M${t.meso.number} W${t.week}` : when(t));
 
-  // History grouped by mesocycle, newest first.
-  const groups: { meso: Mesocycle; weeks: WeekTop[] }[] = [];
+  // History grouped by mesocycle (or run of freestyle workouts), newest first.
+  const groups: { key: string; meso: Mesocycle | null; weeks: WeekTop[] }[] = [];
   for (const t of [...tops].reverse()) {
     const g = groups.at(-1);
-    if (g?.meso.id === t.meso.id) g.weeks.push(t);
-    else groups.push({ meso: t.meso, weeks: [t] });
+    if (g && g.key === groupKey(t)) g.weeks.push(t);
+    else groups.push({ key: groupKey(t), meso: t.meso, weeks: [t] });
   }
   const best = bestPerMesocycle(v, id);
 
@@ -110,11 +128,11 @@ function LifetimeView({ v, id }: { v: Snapshot; id: string }) {
     <>
       <Headline tops={tops} suffix="all-time" />
       <p className="mt-2 text-dusk">
-        Best ever <span className="font-mono text-ink">{kg(pr.top.weight_kg)} × {pr.top.reps}</span> · M{pr.meso.number} week {pr.week}
+        Best ever <span className="font-mono text-ink">{kg(pr.top.weight_kg)} × {pr.top.reps}</span> · {pr.meso ? `M${pr.meso.number} week ${pr.week}` : when(pr)}
       </p>
       <TopWeightChart slots={tops.length} ticks={ticks} dividers={dividers}
-        points={tops.map((t, i) => ({ x: i, kg: t.top.weight_kg, reps: t.top.reps, tag: `M${t.meso.number} W${t.week}` }))}
-        label={`Top weight per week across all mesocycles: ${tops.map((t) => `mesocycle ${t.meso.number} week ${t.week} ${kg(t.top.weight_kg)} kg`).join(", ")}`} />
+        points={tops.map((t, i) => ({ x: i, kg: t.top.weight_kg, reps: t.top.reps, tag: tag(t) }))}
+        label={`Top weight per week across all mesocycles: ${tops.map((t) => `${t.meso ? `mesocycle ${t.meso.number} week ${t.week}` : `freestyle ${when(t)}`} ${kg(t.top.weight_kg)} kg`).join(", ")}`} />
 
       {best.length > 1 && (
         <>
@@ -130,11 +148,11 @@ function LifetimeView({ v, id }: { v: Snapshot; id: string }) {
         </>
       )}
 
-      {groups.map((g) => (
-        <section key={g.meso.id}>
-          <h2 className="mt-8 text-sm uppercase tracking-widest text-dusk">Mesocycle {g.meso.number}</h2>
+      {groups.map((g, i) => (
+        <section key={`${g.key}:${i}`}>
+          <h2 className="mt-8 text-sm uppercase tracking-widest text-dusk">{g.meso ? `Mesocycle ${g.meso.number}` : "Freestyle"}</h2>
           <ul className="mt-2 divide-y divide-line border-y border-line">
-            {g.weeks.map((t) => <HistoryRow key={t.week} t={t} />)}
+            {g.weeks.map((t) => <HistoryRow key={t.key} v={v} t={t} />)}
           </ul>
         </section>
       ))}

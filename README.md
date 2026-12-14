@@ -38,6 +38,7 @@ Personal files live in `data/`, which is gitignored:
    `supabase/migrations/` in name order:
    - `20261103000001_init.sql`: tables, indexes, RLS policies and a sign-up allowlist trigger
    - `20261215000001_freestyle.sql`: freestyle workouts, gyms and exercise variants
+   - `20261216000001_exercise_archive.sql`: archiving exercises in the library
 
    (With the Supabase CLI you can run `supabase link` and then `supabase db push`.)
    **Run a new migration before deploying the app version that needs it.** Otherwise Supabase
@@ -119,6 +120,10 @@ Re-running resets Mesocycle 35's *plan* to match the sheet, but never touches se
 - **Variants:** an exercise can have a variant (e.g. `Chest press · Hammer Strength`) and a
   home gym. Name + variant is unique, and each variant has its own history. The picker lists
   the current gym's machines first.
+- **Exercise library** (Stats → All exercises, at `/exercise`): every exercise, searchable and
+  filterable by muscle, with its best set. Create exercises there; open one for its progress
+  and tap **Edit** to change it. Exercises can't be deleted (sets point at them), so they are
+  **archived** instead: hidden from the library and pickers, history kept, restorable.
 - **"Last time"** is the most recently started session with that exercise, planned or freestyle.
 - Not supported yet: supersets, targets for freestyle exercises, saving a freestyle workout as
   a plan day, and adding extra exercises to a planned day's session.

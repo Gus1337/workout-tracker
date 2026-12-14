@@ -83,7 +83,7 @@ function PlanFields({ item }: { item: DayExercise }) {
 function AddExercise({ v, dayId, plan }: { v: Snapshot; dayId: string; plan: DayExercise[] }) {
   const [creating, setCreating] = useState<Exercise | null>(null);
   const used = new Set(plan.map((p) => p.exercise_id));
-  const options = v.exercises.filter((e) => !used.has(e.id)).sort((a, b) => exerciseLabel(a).localeCompare(exerciseLabel(b)));
+  const options = v.exercises.filter((e) => !e.archived && !used.has(e.id)).sort((a, b) => exerciseLabel(a).localeCompare(exerciseLabel(b)));
 
   return (
     <div className="mt-6 space-y-3">

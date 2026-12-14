@@ -59,15 +59,21 @@ export async function saveExercise(e: Exercise) {
   const same = (x: Exercise) =>
     x.id !== e.id && x.name.toLowerCase() === name.toLowerCase() && (x.variant ?? "").toLowerCase() === variant.toLowerCase();
   const clash = view().exercises.find(same);
+  if (clash?.archived) throw new Error(`"${exerciseLabel(clash)}" already exists but is archived. Restore it from the exercise library`);
   if (clash) throw new Error(`"${exerciseLabel(clash)}" already exists${variant ? "" : ". Add a variant to tell them apart"}`);
   await enqueue("exercises", "upsert", { ...e, name, variant });
 }
 
 export function blankExercise(name = ""): Exercise {
   return {
-    id: newId(), name, variant: "", gym_id: null,
+    id: newId(), name, variant: "", gym_id: null, archived: false,
     primary_muscle: "Chest", secondary_muscle: null, weight_step: 2.5, rest_seconds: null,
   };
+}
+
+/** Hide an exercise from the library and pickers (or bring it back). History is kept. */
+export async function setArchived(e: Exercise, archived: boolean) {
+  await enqueue("exercises", "upsert", { ...e, archived });
 }
 
 export async function setDefaultRest(rest_seconds: number) {

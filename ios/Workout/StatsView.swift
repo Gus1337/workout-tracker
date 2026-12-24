@@ -92,7 +92,7 @@ private struct Lifts: View {
 }
 
 extension ProgressRange {
-    fileprivate var phrase: String { self == .recent ? "in 12 weeks" : "all-time" }
+    var phrase: String { self == .recent ? "in 12 weeks" : "all-time" }
 }
 
 extension Date {
@@ -140,7 +140,7 @@ struct WorkoutRow: View {
     }
 }
 
-private struct RangePicker: View {
+struct RangePicker: View {
     @Binding var range: ProgressRange
 
     var body: some View {

@@ -102,15 +102,15 @@ struct SetTable: View {
 }
 
 /// − value + control. Tap the value to type; until something is typed, the old value stays.
-private struct StepField: View {
+struct StepField<Field: Hashable>: View {
     let label: String
     let value: Double?
     let step: Double
     let limit: Double
     var decimals = false
     let dim: Bool
-    var focus: FocusState<SetField?>.Binding
-    let field: SetField
+    var focus: FocusState<Field?>.Binding
+    let field: Field
     let onChange: (Double) -> Void
     @State private var typed = ""
 

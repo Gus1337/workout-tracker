@@ -31,6 +31,10 @@ struct RootView: View {
             guard scenePhase == .active, model.signedIn else { return }
             await model.keepSynced()
         }
+        .task(id: [scenePhase == .active, model.signedIn, model.weight.attempt] as [AnyHashable]) {
+            guard scenePhase == .active, model.signedIn else { return }
+            await model.weight.follow()
+        }
     }
 }
 

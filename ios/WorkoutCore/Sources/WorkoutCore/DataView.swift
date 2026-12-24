@@ -213,7 +213,15 @@ extension DataView {
 // MARK: - Progress
 
 /// Which span progress is measured over: the last 12 weeks, or all of history.
-public enum ProgressRange: String, CaseIterable, Sendable { case recent, allTime }
+public enum ProgressRange: String, CaseIterable, Sendable {
+    case recent, allTime
+
+    /// The Monday the range starts on.
+    func start(at now: Date, calendar: Calendar) -> Date {
+        guard self == .recent, let monday = calendar.dateInterval(of: .weekOfYear, for: now)?.start else { return .distantPast }
+        return calendar.date(byAdding: .weekOfYear, value: -11, to: monday) ?? .distantPast
+    }
+}
 
 /// One point of progress: the best set of an exercise in one calendar week.
 public struct WeekTop: Equatable, Identifiable, Sendable {
@@ -232,7 +240,7 @@ extension DataView {
     /// Every week the exercise was trained, oldest first, with its best set (an exercise can be in
     /// several workouts). Workouts without a date can't be placed, so they are left out.
     public func tops(_ exerciseId: String, over range: ProgressRange, at now: Date) -> [WeekTop] {
-        let first = start(of: range, at: now)
+        let first = range.start(at: now, calendar: calendar)
         var weeks: [Date: WeekTop] = [:]
         for set in setsByExercise[exerciseId] ?? [] {
             guard session[set.sessionId] != nil, let date = date[set.sessionId] else { continue }
@@ -241,11 +249,6 @@ extension DataView {
             weeks[week] = WeekTop(week: week, date: date, top: set, sets: sets(in: set.sessionId, exercise: exerciseId))
         }
         return weeks.values.sorted { $0.week < $1.week }
-    }
-
-    /// The Monday the range starts on.
-    private func start(of range: ProgressRange, at now: Date) -> Date {
-        range == .allTime ? .distantPast : calendar.date(byAdding: .weekOfYear, value: -11, to: weekStart(now)) ?? .distantPast
     }
 
     /// Of the given exercises, the one with the biggest top-weight gain over the range.
@@ -264,7 +267,7 @@ extension DataView {
         var seen = Set<String>()
         let planned = scheduledRoutines.flatMap { exercises(of: $0.id) }
             .filter { seen.insert($0.exerciseId).inserted }.compactMap { exercise[$0.exerciseId] }
-        let first = start(of: range, at: now)
+        let first = range.start(at: now, calendar: calendar)
         let extra = data.exercises.filter { e in
             !seen.contains(e.id) && (setsByExercise[e.id] ?? []).contains { date[$0.sessionId].map { weekStart($0) >= first } ?? false }
         }

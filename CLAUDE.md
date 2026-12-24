@@ -12,7 +12,9 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
   - `Actions.swift`: writes, queued in the outbox.
   - `Catalogue.swift`: the read-only exercise catalogue in `Resources/`. `Search.swift` ranks it and the user's own exercises.
   - `MediaStore.swift`: exercise pictures, from the private `exercise-media` bucket, kept on the phone.
-- `ios/Workout`: the SwiftUI app. Files added to this folder join the build automatically; don't list them in the project file. Launch with `-demo` for sample data without signing in.
+  - `BodyWeight.swift`: daily weights and their 7-day average.
+- `ios/Workout`: the SwiftUI app. Files added to this folder join the build automatically; don't list them in the project file. Launch with `-demo` for sample data without signing in, or `-demo -health` to use the real Apple Health with it.
+  - `Health.swift`: the only file that talks to Apple Health. `AppModel.weight` is what screens use.
 - `ios/configure.sh` writes the Supabase URL and publishable key to `Config.local.xcconfig` (not in git) from `.env.local`.
 
 **Domain:** a routine is a template of exercises with targets. The schedule says when to do which: a fixed week (a routine per weekday) or a rotation (a loop). A session comes from a routine or is freestyle (no routine), and counts as done once it has a logged set. Starting one from a routine copies its exercises into `session_exercises`, so editing a routine never changes past workouts.
@@ -20,6 +22,7 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
 ## Conventions
 
 - Screens read a `DataView` (via `WithData`) and write with `AppModel.perform { try $0.… }`, which saves, reports errors and syncs. Never call Supabase from a screen, so it works offline.
+- Body weight lives only in Apple Health: never in the store, the outbox or Supabase. The app can delete only weights it added, and can't tell a refused read permission from having no weights.
 - Inside a sheet, show errors locally: the app-wide alert can't open over it.
 - Rules a screen needs (set prefill, picker order) go in `WorkoutCore` with tests, not in the view.
 - Derive state (next, missed, the round in progress, the week of a workout) in `DataView`; don't store it. Weeks start on Monday: use `DataView.calendar`, not `Calendar.current`.

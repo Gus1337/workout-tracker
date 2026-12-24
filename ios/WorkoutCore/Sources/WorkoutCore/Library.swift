@@ -1,7 +1,6 @@
 import Foundation
 
 // Searching and ordering the exercise library.
-// Ported from src/app/(app)/exercise/library.tsx and src/app/(app)/log/exercise-picker.tsx.
 
 public struct MuscleGroup: Equatable, Identifiable, Sendable {
     public let muscle: String

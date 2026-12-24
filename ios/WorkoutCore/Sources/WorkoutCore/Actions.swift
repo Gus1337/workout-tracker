@@ -3,7 +3,6 @@ import Foundation
 // Every edit the app can make. All go through the outbox, so they work offline.
 // Parents are queued before children, and children are deleted explicitly before their parent: a
 // child write left queued behind its parent's delete would be refused and stay stuck.
-// Ported from src/lib/plan-actions.ts and src/lib/session-actions.ts.
 
 extension Store {
     private func current() throws -> DataView {

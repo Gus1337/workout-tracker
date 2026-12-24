@@ -2,7 +2,6 @@ import Foundation
 
 /// What every screen reads: the snapshot with unsynced writes applied, plus lookup tables.
 /// Immutable; the store builds a new one on every write. All reads are pure functions of it.
-/// Ported from src/lib/selectors.ts.
 public struct DataView: Sendable {
     public let data: Snapshot
     public let exercise: [String: Exercise]

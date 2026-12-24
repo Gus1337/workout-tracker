@@ -11,7 +11,7 @@ public struct SetValue: Hashable, Sendable {
     init(_ s: SetLog) { self.init(weightKg: s.weightKg, reps: s.reps) }
 }
 
-/// One row of the logging table. Ported from SetTable in src/app/(app)/log/log-parts.tsx.
+/// One row of the logging table.
 public struct SetRow: Equatable, Identifiable, Sendable {
     public let number: Int
     public let value: SetValue

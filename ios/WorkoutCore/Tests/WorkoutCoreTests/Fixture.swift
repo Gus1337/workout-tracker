@@ -1,7 +1,6 @@
 import Foundation
 @testable import WorkoutCore
 
-// The same fixture as src/lib/selectors.test.ts.
 // Mesocycle 1 (active, 4 weeks) with two days. Bench is planned on day 1; curl is only ever
 // trained freestyle. Sessions: planned day 1 week 1, a freestyle counted in week 1, and a
 // freestyle outside any mesocycle, in that order in time.

@@ -9,7 +9,6 @@ import Observation
 ///
 /// A write is on disk before the UI shows it as saved, then sent in order whenever the network
 /// allows. Every write is an upsert or delete by id, so sending one twice is always safe.
-/// Same design as src/lib/local/store.ts.
 @MainActor @Observable
 public final class Store {
     public enum Status: Sendable { case idle, syncing, offline }

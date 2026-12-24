@@ -17,7 +17,7 @@ public enum Format {
     }
 }
 
-/// ISO timestamps, in the form both Supabase and the web app use.
+/// ISO timestamps, in the form Supabase uses.
 public enum Timestamp {
     /// "2026-12-14T10:00:00.000Z"
     public static func string(_ date: Date) -> String {

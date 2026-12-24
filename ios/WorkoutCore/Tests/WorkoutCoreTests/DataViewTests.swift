@@ -2,7 +2,6 @@ import Foundation
 import Testing
 @testable import WorkoutCore
 
-/// Ported from src/lib/selectors.test.ts, plus the slot cases it didn't cover.
 @Suite struct DataViewTests {
     let v = DataView(fixture())
     var meso: Mesocycle { v.data.mesocycles[0] }

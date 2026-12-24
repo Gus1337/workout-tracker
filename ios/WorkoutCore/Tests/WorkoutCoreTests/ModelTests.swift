@@ -30,7 +30,7 @@ import Testing
         #expect(e == Exercise(id: "a", name: "Row", primaryMuscle: "Back", secondaryMuscle: "Biceps", weightStep: 1.25))
     }
 
-    /// The same values are checked in src/lib/ids.test.ts: the two apps must agree.
+    /// Rows already saved in Supabase use these ids, so the values must never change.
     @Test func sharedIdsMatchTheWebApp() {
         let (day, exercise) = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222")
         let session = RowID.plannedSession(dayId: day, week: 3)

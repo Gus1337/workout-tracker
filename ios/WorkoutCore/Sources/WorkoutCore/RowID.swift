@@ -7,7 +7,7 @@ public enum RowID {
 
     // A planned session and its sets get the same id on every device, so logging the same slot
     // twice while offline merges instead of breaking a unique constraint.
-    // MUST match src/lib/ids.ts; both test suites check the same example values.
+    // Never change how they are made: rows already saved in Supabase use them.
 
     public static func plannedSession(dayId: String, week: Int) -> String { v5("session:\(dayId):\(week)") }
 

@@ -22,7 +22,7 @@ nonisolated struct Account: Sendable {
 
     var isSignedIn: Bool { auth.currentSession != nil }
 
-    /// Only for existing accounts: the first sign-in ever happens on the web.
+    /// Only for existing accounts: create yours in the Supabase dashboard (see README.md).
     func sendLink(to email: String) async throws {
         try await auth.signInWithOTP(email: email, redirectTo: Self.redirect, shouldCreateUser: false)
     }

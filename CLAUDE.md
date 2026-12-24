@@ -18,11 +18,19 @@ The server only handles auth and serves static page shells. All data is read and
 
 **Domain:** a mesocycle has weeks × days, and each day has planned exercises. A session is either planned (day + week) or freestyle (no day). A session counts as done once it has a logged set.
 
+## iOS app (in progress)
+
+`ios/WorkoutCore` is a Swift package with the native app's models, selectors, store and sync, and no UI. Run its tests with `swift test` from that folder. Both apps share the same Supabase data, so keep these in step:
+
+- `RowID.swift` ↔ `src/lib/ids.ts`: ids of planned sessions and sets must be identical in both.
+- `Models.swift` ↔ `src/lib/types.ts` and the migrations. Rows with optional columns encode `nil` as `null` by hand; a new optional column must be added there too.
+- Changes to selector rules (next slot, volume, progress) go in both `DataView.swift` and `selectors.ts`.
+
 ## Conventions
 
 - Next.js 16 has breaking changes. Read the relevant guide in `node_modules/next/dist/docs/` before writing Next.js code.
 - Never read or write app data in Supabase directly from a screen. Use selectors and `enqueue()`, so it works offline.
-- Generate ids on the client with `newId()`. Queue parents before children, and delete children explicitly before their parent.
+- Generate ids on the client with `newId()`, except planned sessions and sets, which use `src/lib/ids.ts`. Queue parents before children, and delete children explicitly before their parent.
 - Derive state (next slot, skipped, current week) in selectors; don't store it.
 - Keep pages as static shells: put ids in the query string (`/log?session=<id>`), not in dynamic routes, and wrap `useSearchParams` in `Suspense`. Add new pages to `PAGES` in `sw.js`.
 - Exercises are archived, never deleted. Show their names with `exerciseLabel()`.

@@ -14,8 +14,6 @@ import type { Session, Snapshot } from "@/lib/types";
 import { ExercisePicker } from "./exercise-picker";
 import { LogFooter, LogMain, navBtn, primaryBtn, SessionMeta, SetTable, useLogState, useWakeLock } from "./log-parts";
 
-const noSession = async () => {}; // the session row is created when the workout starts
-
 /** A workout with no plan: exercises are added as you go, each logged like a planned one. */
 export function FreestyleLogger({ view, session }: { view: Snapshot; session: Session }) {
   const router = useRouter();
@@ -167,8 +165,8 @@ export function FreestyleLogger({ view, session }: { view: Snapshot; session: Se
         Last time <span className="font-mono text-ink">{last.length ? setsSummary(last) : "new"}</span>
       </p>
 
-      <SetTable key={exercise.id} view={view} sessionId={session.id} exercise={exercise} logged={logged} last={last}
-        baseRows={Math.max(1, last.length)} fallback={{ weight_kg: null, reps: null }} state={state} ensureSession={noSession} />
+      <SetTable key={exercise.id} view={view} exercise={exercise} logged={logged} last={last}
+        baseRows={Math.max(1, last.length)} fallback={{ weight_kg: null, reps: null }} state={state} ensureSession={async () => session.id} />
 
       <LogFooter state={state}>
         <button type="button" aria-label="Previous exercise" disabled={i === 0} onClick={() => setPos(i - 1)} className={navBtn}>‹</button>

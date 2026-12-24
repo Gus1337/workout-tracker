@@ -7,7 +7,7 @@ sign-in) as the backend.
 - **Plan**: your own routines, and a schedule: a fixed week or a rotation
 - **Exercises**: your exercises, and a catalogue of 1,216 to add from, with pictures and how-to steps
 - **Stats**: sets per muscle against the schedule, top weight per week, every logged workout
-- **Settings**: default rest, gyms, sync status, sign out
+- **Settings**: light or dark theme, default rest, gyms, sync status, sign out
 
 It replaced a Next.js web app, last present in commit `a8a7ebc`.
 

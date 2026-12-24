@@ -159,9 +159,11 @@ anything is unsynced.
   reload. (`npm run dev` deliberately skips the service worker.)
 - `npm test` runs the selector unit tests (Vitest): progress, volume, "Next" and freestyle ordering.
 
-## iOS app (in progress)
+## iOS app
 
-A native SwiftUI app in `ios/`, using the same Supabase data. So far: sign-in and a read-only Today.
+A native SwiftUI app in `ios/`, using the same Supabase data and with the same features as the web app:
+planned and freestyle logging, plan, exercise library, stats and settings. The rest timer also sends a
+notification when the phone is locked.
 
 1. Run `ios/configure.sh` once. It copies the Supabase URL and publishable key from `.env.local`.
 2. Open `ios/Workout.xcodeproj` in Xcode. Under *Workout target → Signing & Capabilities*, choose your

@@ -296,7 +296,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
 
     public init() {}
 
-    mutating func apply(_ op: Op) {
+    public mutating func apply(_ op: Op) {
         switch op.row {
         case .exercise(let r): Self.put(r, op.kind, in: &exercises)
         case .mesocycle(let r): Self.put(r, op.kind, in: &mesocycles)

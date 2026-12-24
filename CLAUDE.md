@@ -18,10 +18,12 @@ The server only handles auth and serves static page shells. All data is read and
 
 **Domain:** a mesocycle has weeks × days, and each day has planned exercises. A session is either planned (day + week) or freestyle (no day). A session counts as done once it has a logged set.
 
-## iOS app (in progress)
+## iOS app
 
 - `ios/WorkoutCore`: Swift package with models, selectors, store and sync, and no UI. Run its tests with `swift test` from that folder.
 - `ios/Workout`: the SwiftUI app. Files added to this folder join the build automatically; don't list them in the project file. Launch with `-demo` for sample data without signing in.
+- Screens read a `DataView` (via `WithData`) and write with `AppModel.perform { try $0.… }`, which saves, reports errors and syncs. Inside a sheet, show errors locally: the app-wide alert can't open over it.
+- Rules a screen needs (set prefill, picker order) go in `WorkoutCore` with tests, not in the view.
 - `ios/configure.sh` writes the Supabase URL and publishable key to `Config.local.xcconfig` (not in git) from `.env.local`.
 
 Both apps share the same Supabase data, so keep these in step:

@@ -9,6 +9,9 @@ final class AppModel {
     private(set) var signedIn: Bool
     /// Why the last sign-in link didn't work.
     private(set) var linkError: String?
+    /// Shown as an alert over whatever screen is open.
+    var problem: String?
+    let rest = RestTimer()
     private let account: Account?
 
     private init(directory: URL, backend: any Backend, account: Account?) {
@@ -19,6 +22,7 @@ final class AppModel {
         }
         self.account = account
         signedIn = account?.isSignedIn ?? true
+        problem = store.loadError
     }
 
     static func launch() -> AppModel {
@@ -59,11 +63,28 @@ final class AppModel {
     /// Clears this phone's copy first, and refuses while sets are still unsynced.
     func signOut() async throws {
         try store.clear()
+        rest.stop()
         signedIn = false
         await account?.signOut()
     }
 
-    // MARK: Sync
+    // MARK: Writes and sync
+
+    /// Save a change on the phone, then send it in the background. Returns false, and shows why,
+    /// if it couldn't be saved.
+    @discardableResult
+    func perform(_ change: (Store) throws -> Void) -> Bool {
+        do {
+            try change(store)
+        } catch {
+            problem = error.localizedDescription
+            return false
+        }
+        syncNow()
+        return true
+    }
+
+    func syncNow() { Task { await store.sync() } }
 
     /// Sync now, then check every 15 seconds. Runs while the app is in front.
     func keepSynced() async {

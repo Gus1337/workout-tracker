@@ -7,7 +7,8 @@ import { GymSelect } from "@/components/gym-select";
 import { RestTimer, type Rest } from "@/components/rest-timer";
 import { Stepper } from "@/components/stepper";
 import { localDate, shortDate } from "@/lib/format";
-import { enqueue, newId } from "@/lib/local/store";
+import { setId } from "@/lib/ids";
+import { enqueue } from "@/lib/local/store";
 import { beats, restSecondsFor } from "@/lib/selectors";
 import type { Exercise, SetLog, Snapshot } from "@/lib/types";
 
@@ -31,18 +32,17 @@ export type LogState = ReturnType<typeof useLogState>;
  * Prefill: draft → saved set → last time's matching set (else its last) → the row above → fallback.
  */
 export function SetTable({
-  view, sessionId, exercise, logged, last, baseRows, fallback, state, ensureSession,
+  view, exercise, logged, last, baseRows, fallback, state, ensureSession,
 }: {
   view: Snapshot;
-  sessionId: string;
   exercise: Exercise;
   logged: SetLog[];
   last: SetLog[];
   baseRows: number;
   fallback: Value;
   state: LogState;
-  /** Creates the session row if it doesn't exist yet; runs before the first set is queued. */
-  ensureSession: () => Promise<void>;
+  /** Returns the session's id, creating the row first if it doesn't exist yet. */
+  ensureSession: () => Promise<string>;
 }) {
   const id = exercise.id;
   const { drafts, setDrafts, extraRows, setExtraRows, setRest } = state;
@@ -71,10 +71,10 @@ export function SetTable({
   async function save(n: number) {
     const { weight_kg, reps } = values[n - 1];
     if (weight_kg === null || reps === null) return;
-    await ensureSession();
+    const session_id = await ensureSession();
     const existing = logged.find((s) => s.set_number === n);
     const row: SetLog = {
-      id: existing?.id ?? newId(), session_id: sessionId, exercise_id: id, set_number: n,
+      id: existing?.id ?? (await setId(session_id, id, n)), session_id, exercise_id: id, set_number: n,
       weight_kg, reps, logged_at: new Date().toISOString(),
     };
     await enqueue("set_logs", "upsert", row);

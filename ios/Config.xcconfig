@@ -1,0 +1,5 @@
+// Shared build settings. Your Supabase values go in Config.local.xcconfig, which is not in git:
+// run ios/configure.sh to create it.
+SUPABASE_HOST =
+SUPABASE_PUBLISHABLE_KEY =
+#include? "Config.local.xcconfig"

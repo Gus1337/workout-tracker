@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  agentRules: false, // project instructions live in CLAUDE.md; stops `next dev` recreating AGENTS.md
   turbopack: {
     rules: {
       "*.css": {

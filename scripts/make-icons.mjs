@@ -1,4 +1,4 @@
-// Generates the PWA / home-screen icons from one SVG. Run: node scripts/make-icons.mjs
+// Generates the PWA, home-screen and iOS app icons from one SVG. Run: node scripts/make-icons.mjs
 import sharp from "sharp";
 import { writeFile } from "node:fs/promises";
 
@@ -22,6 +22,7 @@ const out = [
   // iOS applies its own corner mask, so the apple icon is square.
   ["public/icons/apple-touch-icon.png", 180, svg(0.08, false)],
   ["src/app/icon.png", 64, svg()],
+  ["ios/Workout/Assets.xcassets/AppIcon.appiconset/icon.png", 1024, svg(0.08, false)],
 ];
 for (const [file, size, src] of out) {
   await writeFile(file, await sharp(Buffer.from(src)).resize(size, size).png().toBuffer());

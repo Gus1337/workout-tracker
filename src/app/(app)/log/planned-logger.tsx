@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SyncBadge } from "@/components/sync-badge";
 import { exerciseLabel, setsSummary, withLocalDate } from "@/lib/format";
-import { enqueue, getState, newId } from "@/lib/local/store";
+import { plannedSessionId } from "@/lib/ids";
+import { enqueue, getState } from "@/lib/local/store";
 import { index, lastGymId, lastSets, planOf, sessionFor, setsIn } from "@/lib/selectors";
 import { finishSession, setSessionDate, updateSession } from "@/lib/session-actions";
 import type { Session, Snapshot, WorkoutDay } from "@/lib/types";
@@ -17,8 +18,6 @@ export function PlannedLogger({ view, day, week }: { view: Snapshot; day: Workou
   const ix = index(view);
   const plan = planOf(view, day.id);
   const session = sessionFor(view, day.id, week);
-  // Stable id for this slot's session, so fast double taps can't create two sessions.
-  const [sessionId] = useState(() => session?.id ?? newId());
   // Date and gym chosen before the first set, when the session row doesn't exist yet.
   const [pending, setPending] = useState<{ gym_id: string | null; started_at: string | null }>(() => ({
     gym_id: lastGymId(view), started_at: null,
@@ -43,16 +42,22 @@ export function PlannedLogger({ view, day, week }: { view: Snapshot; day: Workou
   /** The session is created lazily with the first set, so opening a day doesn't log it. */
   async function ensureSession() {
     // Read the latest state at tap time; the render-time `session` may be stale.
-    if (getState().view?.sessions.some((s) => s.id === sessionId)) return;
+    const existing = () => {
+      const v = getState().view;
+      return v && sessionFor(v, day.id, week)?.id;
+    };
+    const id = existing() ?? (await plannedSessionId(day.id, week));
+    if (existing()) return existing()!; // created by another tap or a sync in the meantime
     const s: Session = {
-      id: sessionId, mesocycle_id: day.mesocycle_id, workout_day_id: day.id, week,
+      id, mesocycle_id: day.mesocycle_id, workout_day_id: day.id, week,
       gym_id: pending.gym_id, started_at: pending.started_at ?? new Date().toISOString(), finished_at: null,
     };
     await enqueue("sessions", "upsert", s);
+    return id;
   }
 
   async function finish() {
-    await finishSession(sessionId);
+    if (session) await finishSession(session.id);
     router.push("/");
   }
 
@@ -101,7 +106,7 @@ export function PlannedLogger({ view, day, week }: { view: Snapshot; day: Workou
         Last time <span className="font-mono text-ink">{last.length ? setsSummary(last) : "new"}</span>
       </p>
 
-      <SetTable view={view} sessionId={sessionId} exercise={exercise} logged={logged} last={last}
+      <SetTable view={view} exercise={exercise} logged={logged} last={last}
         baseRows={item.target_sets} fallback={{ weight_kg: 0, reps: item.rep_min }} state={state} ensureSession={ensureSession} />
 
       <LogFooter state={state}>

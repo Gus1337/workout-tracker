@@ -15,12 +15,14 @@ struct WorkoutApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Theme.key) private var theme = Theme.automatic
 
     var body: some View {
         @Bindable var model = model
         Group {
             if model.signedIn { MainTabs() } else { LoginView() }
         }
+        .preferredColorScheme(theme.colorScheme)
         .problemAlert($model.problem)
         .animation(.default, value: model.signedIn)
         .onOpenURL { link in Task { await model.open(link) } }

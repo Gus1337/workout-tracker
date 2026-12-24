@@ -1,9 +1,27 @@
 import SwiftUI
 import WorkoutCore
 
+/// Light or dark, kept on this phone only.
+enum Theme: String, CaseIterable {
+    case automatic, light, dark
+
+    /// Where `@AppStorage` keeps the choice.
+    static let key = "theme"
+
+    /// nil follows the iPhone.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .automatic: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 /// Works without any data too, so you can sign out if the first download fails.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(Theme.key) private var theme = Theme.automatic
     @State private var naming = false
     @State private var renaming: Gym?
     @State private var deleting: Gym?
@@ -11,6 +29,16 @@ struct SettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                Picker("Theme", selection: $theme) {
+                    ForEach(Theme.allCases, id: \.self) { Text($0.rawValue.capitalized) }
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Theme")
+            } footer: {
+                Text("Automatic follows your iPhone.")
+            }
             if let v = model.store.view { preferences(v) }
             Section("Sync") {
                 SyncStatus()

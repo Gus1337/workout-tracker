@@ -35,12 +35,6 @@ public enum Timestamp {
         return (try? Date(text, strategy: .iso8601))?.addingTimeInterval(fraction)
     }
 
-    /// "2026-12-14" in local time.
-    public static func day(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
-    }
-
     /// Moves a timestamp to the day of `day`, keeping its time of day.
     public static func moved(_ date: Date, toDayOf day: Date, calendar: Calendar = .current) -> Date {
         let t = calendar.dateComponents([.hour, .minute, .second], from: date)

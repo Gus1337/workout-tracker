@@ -69,70 +69,35 @@ public struct Exercise: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-public struct Mesocycle: Codable, Hashable, Identifiable, Sendable {
-    public enum Status: String, Codable, Sendable { case active, done }
-
+/// A workout you made yourself. It is a template: starting it copies its exercises into the
+/// session, so later edits don't change past workouts.
+public struct Routine: Codable, Hashable, Identifiable, Sendable {
     public var id: String
-    public var number: Int
-    public var weeks: Int
-    /// "2026-12-14"
-    public var startedAt: String?
-    public var status: Status
-
-    public init(id: String = RowID.new(), number: Int, weeks: Int, startedAt: String? = nil, status: Status) {
-        self.id = id
-        self.number = number
-        self.weeks = weeks
-        self.startedAt = startedAt
-        self.status = status
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, number, weeks, status
-        case startedAt = "started_at"
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(number, forKey: .number)
-        try c.encode(weeks, forKey: .weeks)
-        try c.encode(startedAt, forKey: .startedAt)
-        try c.encode(status, forKey: .status)
-    }
-}
-
-public struct WorkoutDay: Codable, Hashable, Identifiable, Sendable {
-    public var id: String
-    public var mesocycleId: String
-    public var position: Int
     public var name: String
+    public var position: Int
+    /// Hidden from the list and the schedule; its workouts are kept.
+    public var archived: Bool
 
-    public init(id: String = RowID.new(), mesocycleId: String, position: Int, name: String) {
+    public init(id: String = RowID.new(), name: String, position: Int, archived: Bool = false) {
         self.id = id
-        self.mesocycleId = mesocycleId
-        self.position = position
         self.name = name
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, position, name
-        case mesocycleId = "mesocycle_id"
+        self.position = position
+        self.archived = archived
     }
 }
 
-public struct DayExercise: Codable, Hashable, Identifiable, Sendable {
+public struct RoutineExercise: Codable, Hashable, Identifiable, Sendable {
     public var id: String
-    public var workoutDayId: String
+    public var routineId: String
     public var exerciseId: String
     public var position: Int
     public var targetSets: Int
     public var repMin: Int
     public var repMax: Int
 
-    public init(id: String = RowID.new(), workoutDayId: String, exerciseId: String, position: Int, targetSets: Int = 3, repMin: Int = 5, repMax: Int = 10) {
+    public init(id: String = RowID.new(), routineId: String, exerciseId: String, position: Int, targetSets: Int = 3, repMin: Int = 5, repMax: Int = 10) {
         self.id = id
-        self.workoutDayId = workoutDayId
+        self.routineId = routineId
         self.exerciseId = exerciseId
         self.position = position
         self.targetSets = targetSets
@@ -142,11 +107,45 @@ public struct DayExercise: Codable, Hashable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, position
-        case workoutDayId = "workout_day_id"
+        case routineId = "routine_id"
         case exerciseId = "exercise_id"
         case targetSets = "target_sets"
         case repMin = "rep_min"
         case repMax = "rep_max"
+    }
+}
+
+/// How the schedule decides what to train.
+public enum ScheduleMode: String, Codable, CaseIterable, Sendable { case week, rotation }
+
+/// One line of the schedule. Both modes keep their own lines, so switching loses nothing.
+///
+/// week:     `position` is the weekday, 1 = Monday. A day without a line is a rest day.
+/// rotation: `position` is the place in the loop. No routine = a rest day.
+public struct ScheduleEntry: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var kind: ScheduleMode
+    public var position: Int
+    public var routineId: String?
+
+    public init(id: String = RowID.new(), kind: ScheduleMode, position: Int, routineId: String?) {
+        self.id = id
+        self.kind = kind
+        self.position = position
+        self.routineId = routineId
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, position
+        case routineId = "routine_id"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(position, forKey: .position)
+        try c.encode(routineId, forKey: .routineId)
     }
 }
 
@@ -160,73 +159,98 @@ public struct Gym: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// planned:   mesocycle + week + day
-/// freestyle: no day; mesocycle + week when it counts toward a mesocycle, else all nil
+/// One workout. Which week it belongs to follows from its date.
 public struct Session: Codable, Hashable, Identifiable, Sendable {
     public var id: String
-    public var mesocycleId: String?
-    public var workoutDayId: String?
-    public var week: Int?
+    /// nil for a freestyle workout.
+    public var routineId: String?
     public var gymId: String?
-    /// nil for history imported from Excel, which has no dates.
     public var startedAt: String?
     public var finishedAt: String?
 
-    public init(
-        id: String = RowID.new(), mesocycleId: String? = nil, workoutDayId: String? = nil, week: Int? = nil,
-        gymId: String? = nil, startedAt: String? = nil, finishedAt: String? = nil
-    ) {
+    public init(id: String = RowID.new(), routineId: String? = nil, gymId: String? = nil, startedAt: String? = nil, finishedAt: String? = nil) {
         self.id = id
-        self.mesocycleId = mesocycleId
-        self.workoutDayId = workoutDayId
-        self.week = week
+        self.routineId = routineId
         self.gymId = gymId
         self.startedAt = startedAt
         self.finishedAt = finishedAt
     }
 
-    /// A session with no plan day: exercises are added on the fly.
-    public var isFreestyle: Bool { workoutDayId == nil }
+    /// A workout without a routine: exercises are added on the fly.
+    public var isFreestyle: Bool { routineId == nil }
 
     enum CodingKeys: String, CodingKey {
-        case id, week
-        case mesocycleId = "mesocycle_id"
-        case workoutDayId = "workout_day_id"
+        case id
+        case routineId = "routine_id"
         case gymId = "gym_id"
         case startedAt = "started_at"
         case finishedAt = "finished_at"
     }
 
+    /// App versions before routines wrote the day of a mesocycle instead. Those days became
+    /// routines with the same id.
+    private enum OldKeys: String, CodingKey { case workoutDayId = "workout_day_id" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        routineId = try c.decodeIfPresent(String.self, forKey: .routineId)
+            ?? decoder.container(keyedBy: OldKeys.self).decodeIfPresent(String.self, forKey: .workoutDayId)
+        gymId = try c.decodeIfPresent(String.self, forKey: .gymId)
+        startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
+        finishedAt = try c.decodeIfPresent(String.self, forKey: .finishedAt)
+    }
+
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
-        try c.encode(mesocycleId, forKey: .mesocycleId)
-        try c.encode(workoutDayId, forKey: .workoutDayId)
-        try c.encode(week, forKey: .week)
+        try c.encode(routineId, forKey: .routineId)
         try c.encode(gymId, forKey: .gymId)
         try c.encode(startedAt, forKey: .startedAt)
         try c.encode(finishedAt, forKey: .finishedAt)
     }
 }
 
-/// An exercise added to a freestyle session (its order before any set exists).
+/// An exercise of a workout: its order, and its targets when it came from a routine.
 public struct SessionExercise: Codable, Hashable, Identifiable, Sendable {
     public var id: String
     public var sessionId: String
     public var exerciseId: String
     public var position: Int
+    public var targetSets: Int?
+    public var repMin: Int?
+    public var repMax: Int?
 
-    public init(id: String = RowID.new(), sessionId: String, exerciseId: String, position: Int) {
+    public init(
+        id: String = RowID.new(), sessionId: String, exerciseId: String, position: Int, targetSets: Int? = nil, repMin: Int? = nil, repMax: Int? = nil
+    ) {
         self.id = id
         self.sessionId = sessionId
         self.exerciseId = exerciseId
         self.position = position
+        self.targetSets = targetSets
+        self.repMin = repMin
+        self.repMax = repMax
     }
 
     enum CodingKeys: String, CodingKey {
         case id, position
         case sessionId = "session_id"
         case exerciseId = "exercise_id"
+        case targetSets = "target_sets"
+        case repMin = "rep_min"
+        case repMax = "rep_max"
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(sessionId, forKey: .sessionId)
+        try c.encode(exerciseId, forKey: .exerciseId)
+        try c.encode(position, forKey: .position)
+        try c.encode(targetSets, forKey: .targetSets)
+        try c.encode(repMin, forKey: .repMin)
+        try c.encode(repMax, forKey: .repMax)
     }
 }
 
@@ -284,16 +308,54 @@ extension [SetLog] {
 /// One row per user in user_settings, keyed by user_id (not by an id column).
 public struct Settings: Codable, Hashable, Sendable {
     public var restSeconds: Int
-    public init(restSeconds: Int) { self.restSeconds = restSeconds }
-    enum CodingKeys: String, CodingKey { case restSeconds = "rest_seconds" }
+    /// nil when saved by an app version from before the schedule. The schedule columns are then left
+    /// out of a write, so it can't reset what Supabase has.
+    public var scheduleMode: ScheduleMode?
+    /// Workouts per week to aim for in a rotation, which has no week of its own.
+    public var rotationPerWeek: Int
+    /// Workouts before this don't count toward the current round of the rotation.
+    public var rotationSince: String?
+
+    public init(restSeconds: Int = 120, scheduleMode: ScheduleMode? = .week, rotationPerWeek: Int = 4, rotationSince: String? = nil) {
+        self.restSeconds = restSeconds
+        self.scheduleMode = scheduleMode
+        self.rotationPerWeek = rotationPerWeek
+        self.rotationSince = rotationSince
+    }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case restSeconds = "rest_seconds"
+        case scheduleMode = "schedule_mode"
+        case rotationPerWeek = "rotation_per_week"
+        case rotationSince = "rotation_since"
+    }
+
+    /// Settings saved by an older app version only have the rest time.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            restSeconds: try c.decode(Int.self, forKey: .restSeconds),
+            scheduleMode: try c.decodeIfPresent(ScheduleMode.self, forKey: .scheduleMode),
+            rotationPerWeek: try c.decodeIfPresent(Int.self, forKey: .rotationPerWeek) ?? 4,
+            rotationSince: try c.decodeIfPresent(String.self, forKey: .rotationSince))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(restSeconds, forKey: .restSeconds)
+        guard let scheduleMode else { return }
+        try c.encode(scheduleMode, forKey: .scheduleMode)
+        try c.encode(rotationPerWeek, forKey: .rotationPerWeek)
+        try c.encode(rotationSince, forKey: .rotationSince)
+    }
 }
 
 /// A full copy of the user's data.
 public struct Snapshot: Codable, Equatable, Sendable {
     public var exercises: [Exercise] = []
-    public var mesocycles: [Mesocycle] = []
-    public var workoutDays: [WorkoutDay] = []
-    public var dayExercises: [DayExercise] = []
+    public var routines: [Routine] = []
+    public var routineExercises: [RoutineExercise] = []
+    public var schedule: [ScheduleEntry] = []
     public var sessions: [Session] = []
     public var setLogs: [SetLog] = []
     public var gyms: [Gym] = []
@@ -302,12 +364,27 @@ public struct Snapshot: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// Tables this copy was saved without (by an older app version) are empty until the next download.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func rows<R: Decodable>(_ key: CodingKeys) throws -> [R] { try c.decodeIfPresent([R].self, forKey: key) ?? [] }
+        exercises = try rows(.exercises)
+        routines = try rows(.routines)
+        routineExercises = try rows(.routineExercises)
+        schedule = try rows(.schedule)
+        sessions = try rows(.sessions)
+        setLogs = try rows(.setLogs)
+        gyms = try rows(.gyms)
+        sessionExercises = try rows(.sessionExercises)
+        settings = try c.decodeIfPresent(Settings.self, forKey: .settings)
+    }
+
     public mutating func apply(_ op: Op) {
         switch op.row {
         case .exercise(let r): Self.put(r, op.kind, in: &exercises)
-        case .mesocycle(let r): Self.put(r, op.kind, in: &mesocycles)
-        case .workoutDay(let r): Self.put(r, op.kind, in: &workoutDays)
-        case .dayExercise(let r): Self.put(r, op.kind, in: &dayExercises)
+        case .routine(let r): Self.put(r, op.kind, in: &routines)
+        case .routineExercise(let r): Self.put(r, op.kind, in: &routineExercises)
+        case .scheduleEntry(let r): Self.put(r, op.kind, in: &schedule)
         case .session(let r): Self.put(r, op.kind, in: &sessions)
         case .setLog(let r): Self.put(r, op.kind, in: &setLogs)
         case .gym(let r): Self.put(r, op.kind, in: &gyms)

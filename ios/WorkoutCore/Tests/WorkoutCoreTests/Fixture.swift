@@ -1,33 +1,51 @@
 import Foundation
 @testable import WorkoutCore
 
-// Mesocycle 1 (active, 4 weeks) with two days. Bench is planned on day 1; curl is only ever
-// trained freestyle. Sessions: planned day 1 week 1, a freestyle counted in week 1, and a
-// freestyle outside any mesocycle, in that order in time.
+// Two routines, Upper (bench) and Lower (squat), on Tuesday and Thursday. Curl is only ever trained
+// freestyle. Workouts: Upper on Tue 1 Dec 2026, freestyle on Thu 3 Dec, freestyle on Mon 7 Dec.
 
 func ex(_ id: String, _ primary: String, variant: String = "") -> Exercise {
     Exercise(id: id, name: id, variant: variant, primaryMuscle: primary)
 }
 
-func set(_ session: String, _ exercise: String, _ kg: Double, _ reps: Int, n: Int = 1) -> SetLog {
-    SetLog(id: "\(session)-\(exercise)-\(n)", sessionId: session, exerciseId: exercise, setNumber: n, weightKg: kg, reps: reps)
+func set(_ session: String, _ exercise: String, _ kg: Double, _ reps: Int, n: Int = 1, at: String? = nil) -> SetLog {
+    SetLog(id: "\(session)-\(exercise)-\(n)", sessionId: session, exerciseId: exercise, setNumber: n, weightKg: kg, reps: reps, loggedAt: at)
 }
 
 func fixture(sessions: [Session] = [], sets: [SetLog] = [], rows: [SessionExercise] = []) -> Snapshot {
     var s = Snapshot()
-    s.exercises = [ex("bench", "Chest"), ex("curl", "Biceps"), ex("press", "Chest", variant: "Hammer Strength")]
-    s.mesocycles = [Mesocycle(id: "m1", number: 1, weeks: 4, status: .active)]
-    s.workoutDays = [
-        WorkoutDay(id: "d1", mesocycleId: "m1", position: 1, name: "Upper"),
-        WorkoutDay(id: "d2", mesocycleId: "m1", position: 2, name: "Lower"),
+    s.exercises = [ex("bench", "Chest"), ex("curl", "Biceps"), ex("press", "Chest", variant: "Hammer Strength"), ex("squat", "Quads")]
+    s.routines = [Routine(id: "up", name: "Upper", position: 1), Routine(id: "low", name: "Lower", position: 2)]
+    s.routineExercises = [
+        RoutineExercise(id: "re1", routineId: "up", exerciseId: "bench", position: 1, targetSets: 3, repMin: 5, repMax: 8),
+        RoutineExercise(id: "re2", routineId: "low", exerciseId: "squat", position: 1, targetSets: 4, repMin: 5, repMax: 8),
     ]
-    s.dayExercises = [DayExercise(id: "de1", workoutDayId: "d1", exerciseId: "bench", position: 1, targetSets: 3, repMin: 5, repMax: 8)]
+    s.schedule = [
+        ScheduleEntry(id: "tue", kind: .week, position: 2, routineId: "up"),
+        ScheduleEntry(id: "thu", kind: .week, position: 4, routineId: "low"),
+    ]
+    s.settings = Settings()
     s.sessions = [
-        Session(id: "planned", mesocycleId: "m1", workoutDayId: "d1", week: 1, startedAt: "2026-12-01T10:00:00Z", finishedAt: "2026-12-01T11:00:00Z"),
-        Session(id: "freeMeso", mesocycleId: "m1", week: 1, startedAt: "2026-12-03T10:00:00Z", finishedAt: "2026-12-03T11:00:00Z"),
-        Session(id: "freeSolo", startedAt: "2026-12-05T10:00:00Z", finishedAt: "2026-12-05T11:00:00Z"),
+        Session(id: "upper", routineId: "up", startedAt: "2026-12-01T10:00:00Z", finishedAt: "2026-12-01T11:00:00Z"),
+        Session(id: "free1", startedAt: "2026-12-03T10:00:00Z", finishedAt: "2026-12-03T11:00:00Z"),
+        Session(id: "free2", startedAt: "2026-12-07T10:00:00Z", finishedAt: "2026-12-07T11:00:00Z"),
     ] + sessions
-    s.setLogs = [set("planned", "bench", 100, 5), set("freeMeso", "bench", 102.5, 5), set("freeMeso", "curl", 20, 10), set("freeSolo", "bench", 105, 3)] + sets
+    s.setLogs = [set("upper", "bench", 100, 5), set("free1", "bench", 102.5, 5), set("free1", "curl", 20, 10), set("free2", "bench", 105, 3)] + sets
     s.sessionExercises = rows
     return s
+}
+
+let utc: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = .gmt
+    c.firstWeekday = 2
+    return c
+}()
+
+/// Noon UTC on a day like "2026-12-01".
+func day(_ text: String) -> Date { Timestamp.date("\(text)T12:00:00Z")! }
+
+extension DataView {
+    /// Always in UTC, so tests don't depend on where they run.
+    init(utc data: Snapshot) { self.init(data, calendar: WorkoutCoreTests.utc) }
 }

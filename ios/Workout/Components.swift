@@ -3,9 +3,11 @@ import WorkoutCore
 
 /// Screens that can be opened from any tab.
 enum Route: Hashable {
-    case slot(dayId: String, week: Int)
-    case freestyle(sessionId: String)
-    case day(id: String)
+    /// A new workout from a routine, or the one in progress.
+    case start(routineId: String)
+    case workout(sessionId: String)
+    case workouts
+    case routine(id: String)
     case exercise(id: String, range: ProgressRange)
     case catalogue(id: String)
     case settings
@@ -17,9 +19,10 @@ extension View {
         navigationDestination(for: Route.self) { route in
             if route == .settings { SettingsView() } else { WithData { v in
                 switch route {
-                case .slot(let dayId, let week): PlannedLogger(v: v, dayId: dayId, week: week)
-                case .freestyle(let id): FreestyleLogger(v: v, sessionId: id)
-                case .day(let id): DayEditor(v: v, dayId: id)
+                case .start(let id): WorkoutLogger(v: v, routineId: id)
+                case .workout(let id): WorkoutLogger(v: v, sessionId: id)
+                case .workouts: WorkoutList(v: v)
+                case .routine(let id): RoutineEditor(v: v, routineId: id)
                 case .exercise(let id, let range): ExerciseProgress(v: v, exerciseId: id, range: range)
                 case .catalogue(let id): if let entry = Catalogue.shared[id] { CatalogueEntryView(v: v, entry: entry) }
                 case .settings: EmptyView()
@@ -157,6 +160,11 @@ extension View {
     func gymNameAlert(isPresented: Binding<Bool>, gym: Gym?, onSave: @escaping (Gym) -> Void = { _ in }) -> some View {
         modifier(GymNameAlert(isPresented: isPresented, gym: gym, onSave: onSave))
     }
+
+    /// Asks for a name and saves it. Nothing happens when it is left empty.
+    func nameAlert(_ title: String, isPresented: Binding<Bool>, name: String, save: @escaping (String) throws -> Void) -> some View {
+        modifier(NameAlert(title: title, isPresented: isPresented, original: name, save: save))
+    }
 }
 
 private struct GymNameAlert: ViewModifier {
@@ -164,39 +172,56 @@ private struct GymNameAlert: ViewModifier {
     @Binding var isPresented: Bool
     let gym: Gym?
     let onSave: (Gym) -> Void
+
+    func body(content: Content) -> some View {
+        content.nameAlert(gym == nil ? "New Gym" : "Rename Gym", isPresented: $isPresented, name: gym?.name ?? "") { name in
+            var saved = gym ?? Gym(name: "")
+            saved.name = name
+            try model.store.saveGym(saved)
+            onSave(saved)
+        }
+    }
+}
+
+private struct NameAlert: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let title: String
+    @Binding var isPresented: Bool
+    let original: String
+    let save: (String) throws -> Void
     @State private var name = ""
     @State private var problem: String?
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: isPresented) { if isPresented { name = gym?.name ?? "" } }
-            .alert(gym == nil ? "New Gym" : "Rename Gym", isPresented: $isPresented) {
+            .onChange(of: isPresented) { if isPresented { name = original } }
+            .alert(title, isPresented: $isPresented) {
                 TextField("Name", text: $name)
                 Button("Cancel", role: .cancel) {}
-                Button("Save", action: save)
+                Button("Save") {
+                    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !name.isEmpty else { return }
+                    do {
+                        try save(name)
+                        model.syncNow()
+                    } catch {
+                        problem = error.localizedDescription
+                    }
+                }
             }
             .problemAlert($problem)
     }
-
-    private func save() {
-        var saved = gym ?? Gym(name: "")
-        saved.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !saved.name.isEmpty else { return }
-        do {
-            try model.store.saveGym(saved)
-            onSave(saved)
-            model.syncNow()
-        } catch {
-            problem = error.localizedDescription
-        }
-    }
 }
 
-extension String {
-    /// "14 Dec" from an ISO timestamp, with the year when it isn't this one.
-    var shortDate: String? {
-        guard let date = Timestamp.date(self) else { return nil }
-        let thisYear = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-        return date.formatted(thisYear ? .dateTime.day().month() : .dateTime.day().month().year())
+extension Int {
+    /// "1 set", "2 sets"
+    func counted(_ noun: String) -> String { "\(self) \(noun)\(self == 1 ? "" : "s")" }
+}
+
+extension Date {
+    /// "14 Dec", with the year when it isn't this one.
+    var short: String {
+        let thisYear = Calendar.current.isDate(self, equalTo: .now, toGranularity: .year)
+        return formatted(thisYear ? .dateTime.day().month() : .dateTime.day().month().year())
     }
 }

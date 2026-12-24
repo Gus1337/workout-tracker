@@ -25,7 +25,7 @@ struct CatalogueEntryView: View {
             } else {
                 Section("In your exercises") {
                     ForEach(versions) { exercise in
-                        NavigationLink(value: Route.exercise(id: exercise.id, range: .mesocycle)) {
+                        NavigationLink(value: Route.exercise(id: exercise.id, range: .recent)) {
                             VStack(alignment: .leading) {
                                 Text(exercise.label)
                                 if let gym = v.homeGym(of: exercise) { Text(gym.name).font(.footnote).foregroundStyle(.secondary) }

@@ -1,7 +1,7 @@
 import SwiftUI
 import WorkoutCore
 
-// Pieces shared by the planned and the freestyle logger.
+// The pieces of WorkoutLogger.
 
 /// Unsaved edits and extra rows per exercise, kept while moving between exercises.
 struct LogState {

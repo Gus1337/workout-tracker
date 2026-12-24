@@ -36,19 +36,19 @@ public struct SupabaseBackend: Backend {
     public func pull() async throws(BackendError) -> Snapshot {
         do {
             async let exercises: [Exercise] = all("exercises")
-            async let mesocycles: [Mesocycle] = all("mesocycles")
-            async let workoutDays: [WorkoutDay] = all("workout_days")
-            async let dayExercises: [DayExercise] = all("day_exercises")
+            async let routines: [Routine] = all("routines")
+            async let routineExercises: [RoutineExercise] = all("routine_exercises")
+            async let schedule: [ScheduleEntry] = all("schedule_entries")
             async let sessions: [Session] = all("sessions")
             async let setLogs: [SetLog] = all("set_logs")
             async let gyms: [Gym] = all("gyms")
             async let sessionExercises: [SessionExercise] = all("session_exercises")
-            async let settings: [Settings] = page("user_settings", ["select": "rest_seconds"])
+            async let settings: [Settings] = page("user_settings", ["select": Settings.CodingKeys.allCases.map(\.rawValue).joined(separator: ",")])
             var s = Snapshot()
             s.exercises = try await exercises
-            s.mesocycles = try await mesocycles
-            s.workoutDays = try await workoutDays
-            s.dayExercises = try await dayExercises
+            s.routines = try await routines
+            s.routineExercises = try await routineExercises
+            s.schedule = try await schedule
             s.sessions = try await sessions
             s.setLogs = try await setLogs
             s.gyms = try await gyms

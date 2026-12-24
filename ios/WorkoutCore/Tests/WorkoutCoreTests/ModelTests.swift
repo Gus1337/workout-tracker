@@ -10,18 +10,25 @@ import Testing
     /// A missing key would leave the old value in Supabase.
     @Test func clearedColumnsAreSentAsNull() throws {
         let session = try json(Session(id: "s"))
-        for key in ["mesocycle_id", "workout_day_id", "week", "gym_id", "started_at", "finished_at"] { #expect(session[key] is NSNull, "\(key)") }
+        for key in ["routine_id", "gym_id", "started_at", "finished_at"] { #expect(session[key] is NSNull, "\(key)") }
         let exercise = try json(Exercise(id: "e"))
         for key in ["gym_id", "secondary_muscle", "rest_seconds", "catalogue_id"] { #expect(exercise[key] is NSNull, "\(key)") }
-        #expect(try json(Mesocycle(number: 1, weeks: 4, status: .done))["started_at"] is NSNull)
+        #expect(try json(ScheduleEntry(kind: .rotation, position: 1, routineId: nil))["routine_id"] is NSNull)
+        #expect(try json(Settings())["rotation_since"] is NSNull)
+        let row = try json(SessionExercise(sessionId: "s", exerciseId: "e", position: 1))
+        for key in ["target_sets", "rep_min", "rep_max"] { #expect(row[key] is NSNull, "\(key)") }
         #expect(try json(set("s", "e", 1, 1))["logged_at"] is NSNull)
     }
 
     @Test func rowsHaveExactlyTheDatabaseColumns() throws {
         #expect(try json(Exercise()).keys.sorted() == ["archived", "catalogue_id", "gym_id", "id", "name", "primary_muscle", "rest_seconds", "secondary_muscle", "variant", "weight_step"])
         #expect(try json(set("s", "e", 1, 1)).keys.sorted() == ["exercise_id", "id", "logged_at", "reps", "session_id", "set_number", "weight_kg"])
-        #expect(try json(DayExercise(workoutDayId: "d", exerciseId: "e", position: 1)).keys.sorted()
-            == ["exercise_id", "id", "position", "rep_max", "rep_min", "target_sets", "workout_day_id"])
+        #expect(try json(Session()).keys.sorted() == ["finished_at", "gym_id", "id", "routine_id", "started_at"])
+        #expect(try json(Routine(name: "A", position: 1)).keys.sorted() == ["archived", "id", "name", "position"])
+        #expect(try json(RoutineExercise(routineId: "r", exerciseId: "e", position: 1)).keys.sorted()
+            == ["exercise_id", "id", "position", "rep_max", "rep_min", "routine_id", "target_sets"])
+        #expect(try json(ScheduleEntry(kind: .week, position: 1, routineId: "r")).keys.sorted() == ["id", "kind", "position", "routine_id"])
+        #expect(try json(Settings()).keys.sorted() == ["rest_seconds", "rotation_per_week", "rotation_since", "schedule_mode"])
     }
 
     @Test func readsASupabaseRow() throws {
@@ -35,9 +42,7 @@ import Testing
 
     /// Rows already saved in Supabase use these ids, so the values must never change.
     @Test func sharedIdsMatchTheWebApp() {
-        let (day, exercise) = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222")
-        let session = RowID.plannedSession(dayId: day, week: 3)
-        #expect(session == "74ea3b31-efc4-5e46-aabf-5608771e8e4b")
+        let (session, exercise) = ("74ea3b31-efc4-5e46-aabf-5608771e8e4b", "22222222-2222-4222-8222-222222222222")
         #expect(RowID.set(sessionId: session, exerciseId: exercise, setNumber: 2) == "374ddcb7-5ef0-5214-ad0c-f7d83d1436e9")
     }
 
@@ -56,11 +61,8 @@ import Testing
     }
 
     @Test func movingADateKeepsTheTimeOfDay() throws {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = .gmt
         let from = try #require(Timestamp.date("2026-12-14T18:30:15Z")), to = try #require(Timestamp.date("2026-11-02T00:00:00Z"))
         #expect(Timestamp.string(Timestamp.moved(from, toDayOf: to, calendar: utc)) == "2026-11-02T18:30:15.000Z")
-        #expect(Timestamp.day(from, calendar: utc) == "2026-12-14")
     }
 
     @Test func classifiesFailures() {

@@ -3,10 +3,10 @@
 A personal, offline-first iPhone app for logging gym sessions. SwiftUI, with Supabase (Postgres and
 sign-in) as the backend.
 
-- **Today**: next session, week progress, planned and freestyle logging, rest timer, "beat last time"
-- **Plan**: weeks × days grid, day editor, start the next mesocycle
+- **Today**: what is up, this week's progress, logging from a routine or freestyle, rest timer, "beat last time"
+- **Plan**: your own routines, and a schedule: a fixed week or a rotation
 - **Exercises**: your exercises, and a catalogue of 1,216 to add from, with pictures and how-to steps
-- **Stats**: sets per muscle, top weight per week
+- **Stats**: sets per muscle against the schedule, top weight per week, every logged workout
 - **Settings**: default rest, gyms, sync status, sign out
 
 It replaced a Next.js web app, last present in commit `a8a7ebc`.
@@ -61,8 +61,23 @@ is a connection. Writes are upserts or deletes by a phone-generated id, so retri
 duplicates. A write Supabase rejects stays in the outbox and is shown, never silently dropped.
 Sign-out is blocked while anything is unsynced.
 
-**Freestyle workouts.** With an active mesocycle they count toward its current week, but never move
-"Next" or mark days skipped. Without one they show in Lifetime progress by date.
+**Routines.** A routine is a template: exercises in order, with sets and a rep range. Logging the first
+set of a workout copies them into it, so changing the routine later leaves past workouts as they were.
+Routines are archived, not deleted.
+
+**Schedule.** One of two kinds; both keep their setup when you switch.
+
+- *Fixed week*: each weekday has a routine or is a rest day. A missed one can still be done later that
+  week. A workout ticks off its own day first, then the earliest open day with the same routine.
+- *Rotation*: a loop of routines, with repeats and rest days, done on whichever days you train. The next
+  one waits until you do it. Training another one in the loop ticks off its place. When all are done, the
+  next round starts. A rest day is one day off after the workout before it.
+
+Anything else, freestyle workouts included, counts as extra. Only the setup is stored: what is done,
+missed or next follows from the logged workouts, so correcting one also corrects the schedule.
+
+**Weeks** run Monday to Sunday and follow from the date of a workout. Before routines, the app had
+mesocycles. Their tables and columns are still in the database, but nothing reads or writes them.
 
 **Exercises.** Name + variant is unique, and each variant has its own history. Exercises can't be
 deleted, because sets point at them. They are archived instead: hidden from the library and pickers,

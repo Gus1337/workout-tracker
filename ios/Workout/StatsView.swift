@@ -5,42 +5,40 @@ import WorkoutCore
 struct StatsView: View {
     var body: some View {
         NavigationStack {
-            WithData { v in
-                if let meso = v.activeMesocycle {
-                    MesocycleStats(v: v, meso: meso)
-                } else {
-                    ContentUnavailableView("No Active Mesocycle", systemImage: "chart.bar", description: Text("Each exercise still shows its progress under Exercises."))
-                }
-            }
-            .navigationTitle("Stats")
-            .routes()
+            WithData { Stats(v: $0) }
+                .navigationTitle("Stats")
+                .routes()
         }
     }
 }
 
-private struct MesocycleStats: View {
+private struct Stats: View {
     let v: DataView
-    let meso: Mesocycle
-    @State private var range = ProgressRange.mesocycle
+    @State private var range = ProgressRange.recent
 
     var body: some View {
-        let week = v.currentWeek(of: meso)
-        let exercises = v.statsExercises(for: meso, over: range)
+        let now = Date.now
+        let volume = v.volume(weekOf: now)
+        let exercises = v.statsExercises(over: range, at: now)
         List {
             Section {
-                ForEach(v.volume(of: meso, week: week), id: \.muscle) { VolumeRow(volume: $0) }
+                ForEach(volume, id: \.muscle) { VolumeRow(volume: $0) }
+                if volume.isEmpty { Text("Nothing planned or logged this week.").foregroundStyle(.secondary) }
             } header: {
-                Text("Sets per muscle · Week \(week)")
+                Text("Sets per muscle · This week")
             } footer: {
-                Text("Primary muscle counts 1 set, secondary 0.5.")
+                Text("Logged since Monday, of what your schedule adds up to. Primary muscle counts 1 set, secondary 0.5.")
+            }
+            Section {
+                NavigationLink(value: Route.workouts) { LabeledContent("All Workouts", value: "\(v.workoutsByWeek.reduce(0) { $0 + $1.sessions.count })") }
             }
             Section("Progress") {
                 RangePicker(range: $range)
-                if let mover = v.topMover(exercises, over: range, in: meso) {
+                if let mover = v.topMover(exercises, over: range, at: now) {
                     NavigationLink(value: Route.exercise(id: mover.exercise.id, range: range)) {
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(range == .lifetime ? "Top mover all-time" : "Top mover this mesocycle").font(.footnote).foregroundStyle(.secondary)
+                                Text("Top mover \(range.phrase)").font(.footnote).foregroundStyle(.secondary)
                                 Text(mover.exercise.label).fontWeight(.semibold)
                             }
                             Spacer()
@@ -48,10 +46,10 @@ private struct MesocycleStats: View {
                         }
                     }
                 }
-                // Mesocycle: latest top set. Lifetime: best set ever. Both with the change over the range.
+                // 12 weeks: latest top set. All time: best set ever. Both with the change over the range.
                 ForEach(exercises) { exercise in
-                    let tops = v.tops(exercise.id, over: range, in: meso)
-                    let top = range == .lifetime ? tops.allTimeBest?.top : tops.last?.top
+                    let tops = v.tops(exercise.id, over: range, at: now)
+                    let top = range == .allTime ? tops.allTimeBest?.top : tops.last?.top
                     NavigationLink(value: Route.exercise(id: exercise.id, range: range)) {
                         LabeledContent(exercise.label) {
                             HStack(spacing: 10) {
@@ -67,13 +65,52 @@ private struct MesocycleStats: View {
     }
 }
 
+extension ProgressRange {
+    fileprivate var phrase: String { self == .recent ? "in 12 weeks" : "all-time" }
+}
+
+extension Date {
+    /// A Monday as "This week" or "Week of 14 Dec".
+    var weekLabel: String { self == Calendar.trainingWeek.dateInterval(of: .weekOfYear, for: .now)?.start ? "This week" : "Week of \(short)" }
+}
+
+/// Every logged workout by week, to open or correct it.
+struct WorkoutList: View {
+    let v: DataView
+
+    var body: some View {
+        let weeks = v.workoutsByWeek
+        List {
+            ForEach(weeks) { week in
+                Section(week.start?.weekLabel ?? "No date") {
+                    ForEach(week.sessions) { session in
+                        NavigationLink(value: Route.workout(sessionId: session.id)) {
+                            LabeledContent {
+                                Text(v.sets(in: session.id).count.counted("set")).monospacedDigit()
+                            } label: {
+                                Text(v.name(of: session))
+                                Text([v.date[session.id]?.formatted(.dateTime.weekday(.wide).day().month()), session.gymId.flatMap { v.gym[$0]?.name }]
+                                    .compactMap(\.self).joined(separator: " · "))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if weeks.isEmpty { ContentUnavailableView("No Workouts Yet", systemImage: "figure.strengthtraining.traditional", description: Text("They show here once you log a set.")) }
+        }
+        .navigationTitle("Workouts")
+    }
+}
+
 private struct RangePicker: View {
     @Binding var range: ProgressRange
 
     var body: some View {
         Picker("Range", selection: $range) {
-            Text("Mesocycle").tag(ProgressRange.mesocycle)
-            Text("Lifetime").tag(ProgressRange.lifetime)
+            Text("12 Weeks").tag(ProgressRange.recent)
+            Text("All Time").tag(ProgressRange.allTime)
         }
         .pickerStyle(.segmented)
     }
@@ -108,22 +145,16 @@ struct ExerciseProgress: View {
 
     var body: some View {
         if let exercise = v.exercise[exerciseId] {
-            let meso = v.progressMesocycle(exerciseId)
+            let tops = v.tops(exerciseId, over: range, at: .now)
             List {
                 Section {
                     RangePicker(range: $range)
-                    if range == .lifetime {
-                        let tops = v.lifetimeTops(exerciseId)
-                        summary(tops, suffix: "all-time")
-                        if let best = tops.allTimeBest {
-                            LabeledContent("Best ever") { Text("\(best.top.short) · \(best.tag)").monospacedDigit() }
-                        }
-                    } else {
-                        summary(meso.map { v.weeklyTops(exerciseId, in: $0.id) } ?? [], suffix: "this mesocycle", weeks: meso?.weeks)
+                    summary(tops)
+                    if range == .allTime, let best = tops.allTimeBest {
+                        LabeledContent("Best ever") { Text("\(best.top.short) · \(best.date.short)").monospacedDigit() }
                     }
                 } header: {
-                    Text([exercise.primaryMuscle, v.homeGym(of: exercise)?.name, range == .mesocycle ? meso.map { "Mesocycle \($0.number)" } : nil, exercise.archived ? "Archived" : nil]
-                        .compactMap(\.self).joined(separator: " · "))
+                    Text([exercise.primaryMuscle, v.homeGym(of: exercise)?.name, exercise.archived ? "Archived" : nil].compactMap(\.self).joined(separator: " · "))
                 } footer: {
                     Text("Top set of each week.")
                 }
@@ -132,30 +163,8 @@ struct ExerciseProgress: View {
                         ExerciseRow(name: "How to do it", detail: entry.name, catalogueId: entry.id)
                     }
                 }
-                if range == .lifetime {
-                    let best = v.bestPerMesocycle(exerciseId)
-                    if best.count > 1 {
-                        Section("Best per mesocycle") {
-                            ScrollView(.horizontal) {
-                                HStack(spacing: 24) {
-                                    ForEach(best.reversed()) { t in
-                                        VStack {
-                                            Text(Format.kg(t.top.weightKg)).font(.title3.weight(.semibold).monospacedDigit())
-                                            Text("M\(t.mesocycle?.number ?? 0)").font(.footnote).foregroundStyle(.secondary)
-                                        }
-                                        .accessibilityElement(children: .combine)
-                                    }
-                                }
-                            }
-                            .scrollIndicators(.hidden)
-                        }
-                    }
-                    ForEach(v.lifetimeTops(exerciseId).runs.reversed()) { run in
-                        Section(run.weeks[0].mesocycle.map { "Mesocycle \($0.number)" } ?? "Freestyle") { history(run.weeks) }
-                    }
-                } else if let meso {
-                    let tops = v.weeklyTops(exerciseId, in: meso.id)
-                    if !tops.isEmpty { Section("History") { history(tops) } }
+                ForEach(months(tops), id: \.month) { month in
+                    Section(month.month.formatted(.dateTime.month(.wide).year())) { ForEach(month.tops, content: line) }
                 }
             }
             .navigationTitle(exercise.label)
@@ -166,125 +175,69 @@ struct ExerciseProgress: View {
         }
     }
 
-    @ViewBuilder private func summary(_ tops: [WeekTop], suffix: String, weeks: Int? = nil) -> some View {
+    @ViewBuilder private func summary(_ tops: [WeekTop]) -> some View {
         if let latest = tops.last {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(Format.kg(latest.top.weightKg)).font(.largeTitle.bold().monospacedDigit())
                     Text("kg").foregroundStyle(.secondary)
-                    if tops.weightChange != 0 { Text("\(tops.weightChange.signedKg) kg \(suffix)").foregroundStyle(.tint).padding(.leading, 6) }
+                    if tops.weightChange != 0 { Text("\(tops.weightChange.signedKg) kg \(range.phrase)").foregroundStyle(.tint).padding(.leading, 6) }
                 }
-                TopWeightChart(tops: tops, weeks: weeks).id(weeks)
+                TopWeightChart(tops: tops).id(range)
             }
             .padding(.vertical, 6)
         } else {
-            Text("No sets logged yet.").foregroundStyle(.secondary)
+            Text(v.tops(exerciseId, over: .allTime, at: .now).isEmpty ? "No sets logged yet." : "Not trained in the last 12 weeks.").foregroundStyle(.secondary)
         }
     }
 
-    /// Newest first. A freestyle workout's line opens it, to review or correct it.
-    private func history(_ tops: [WeekTop]) -> some View {
-        ForEach(tops.reversed()) { t in
-            let session = v.session[t.top.sessionId]
-            let freestyle = session?.isFreestyle ?? false
-            let line = LabeledContent(t.week.map { "Week \($0)" + (freestyle ? " · freestyle" : "") } ?? t.tag) {
-                Text(Format.summary(t.sets, unit: false)).monospacedDigit()
-            }
-            if let session, freestyle { NavigationLink(value: Route.freestyle(sessionId: session.id)) { line } } else { line }
+    /// Newest first, by the month each week starts in.
+    private func months(_ tops: [WeekTop]) -> [(month: Date, tops: [WeekTop])] {
+        Dictionary(grouping: tops) { v.calendar.dateInterval(of: .month, for: $0.week)?.start ?? $0.week }
+            .sorted { $0.key > $1.key }.map { ($0.key, $0.value.reversed()) }
+    }
+
+    /// Opens the workout with the top set, to review or correct it.
+    private func line(_ t: WeekTop) -> some View {
+        NavigationLink(value: Route.workout(sessionId: t.top.sessionId)) {
+            LabeledContent(t.week.weekLabel) { Text(Format.summary(t.sets, unit: false)).monospacedDigit() }
         }
     }
 }
 
-/// Consecutive weeks of the same mesocycle, or consecutive freestyle workouts.
-private struct Run: Identifiable {
-    let start: Int
-    var weeks: [WeekTop]
-    var id: String { weeks[0].id }
-}
-
-extension [WeekTop] {
-    fileprivate var runs: [Run] {
-        var runs: [Run] = []
-        for (i, t) in enumerated() {
-            if let last = runs.last, last.weeks[0].mesocycle?.id == t.mesocycle?.id {
-                runs[runs.count - 1].weeks.append(t)
-            } else {
-                runs.append(Run(start: i, weeks: [t]))
-            }
-        }
-        return runs
-    }
-}
-
-extension WeekTop {
-    /// "M12 W3", or the date of a freestyle workout outside a mesocycle.
-    fileprivate var tag: String {
-        if let mesocycle, let week { return "M\(mesocycle.number) W\(week)" }
-        return at?.shortDate ?? "Freestyle"
-    }
-}
-
-/// Top weight per week. `weeks` set: one mesocycle, a slot for each of its weeks. nil: all of
-/// history, a slot per trained week, with a divider where each mesocycle starts.
+/// Top weight per week, on a real time axis: weeks without training show as a gap.
 private struct TopWeightChart: View {
     let tops: [WeekTop]
-    let weeks: Int?
-    @State private var selected: Int?
-
-    private var points: [(x: Int, top: WeekTop)] { tops.enumerated().map { (weeks == nil ? $0.offset : $0.element.week ?? 1, $0.element) } }
+    @State private var selected: Date?
 
     var body: some View {
-        let points = points
         let kgs = tops.map(\.top.weightKg)
         let low = kgs.min() ?? 0, high = kgs.max() ?? 1
         let pad = max((high - low) * 0.2, high * 0.02, 0.5)
-        let first = weeks == nil ? 0 : 1
-        let end = weeks.map { max($0, points.last?.x ?? 1) } ?? tops.count - 1
-        let runs = weeks == nil ? tops.runs : []
         // Nearest point to the finger; the latest one until something is touched.
-        let shown = selected.flatMap { x in points.min { abs($0.x - x) < abs($1.x - x) } } ?? points.last
+        let shown = selected.flatMap { x in tops.min { abs($0.week.timeIntervalSince(x)) < abs($1.week.timeIntervalSince(x)) } } ?? tops.last
+        let halfWeek: TimeInterval = 3.5 * 86400
         VStack(alignment: .leading, spacing: 8) {
             if let shown {
-                Text("\(shown.top.tag) · \(shown.top.top.short)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                Text("\(shown.week.weekLabel) · \(shown.top.short)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Chart {
-                ForEach(runs.dropFirst()) { run in
-                    RuleMark(x: .value("Start", Double(run.start) - 0.5)).foregroundStyle(.quaternary).lineStyle(StrokeStyle(lineWidth: 1))
-                }
-                ForEach(points, id: \.top.id) { p in
-                    LineMark(x: .value("Week", Double(p.x)), y: .value("kg", p.top.top.weightKg))
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                        .accessibilityLabel(p.top.tag)
-                        .accessibilityValue("\(Format.kg(p.top.top.weightKg)) kg, \(p.top.top.reps) reps")
-                    if points.count <= 24 || p.x == shown?.x {
-                        PointMark(x: .value("Week", Double(p.x)), y: .value("kg", p.top.top.weightKg))
-                            .symbolSize(p.x == shown?.x ? 110 : 45)
-                            .accessibilityHidden(true)
-                    }
+            Chart(tops) { t in
+                LineMark(x: .value("Week", t.week), y: .value("kg", t.top.weightKg))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .accessibilityLabel(t.week.weekLabel)
+                    .accessibilityValue("\(Format.kg(t.top.weightKg)) kg, \(t.top.reps) reps")
+                if tops.count <= 24 || t.id == shown?.id {
+                    PointMark(x: .value("Week", t.week), y: .value("kg", t.top.weightKg))
+                        .symbolSize(t.id == shown?.id ? 110 : 45)
+                        .accessibilityHidden(true)
                 }
             }
             .foregroundStyle(.tint)
-            .chartXScale(domain: (Double(first) - 0.5)...(Double(end) + 0.5))
+            .chartXScale(domain: (tops[0].week.addingTimeInterval(-halfWeek))...(tops[tops.count - 1].week.addingTimeInterval(halfWeek)))
             .chartYScale(domain: max(0, low - pad)...(high + pad))
-            .chartXAxis {
-                // Marks sit on the left edge of each slot, so "centered" puts each label under its points.
-                // The last slot needs a closing mark, which Charts only counts if it has a label (blank).
-                if weeks != nil {
-                    AxisMarks(values: (first...end + 1).map { Double($0) - 0.5 }) { mark in
-                        let week = Int((mark.as(Double.self) ?? 0) + 0.5)
-                        AxisValueLabel(centered: true) { Text(week <= end ? "W\(week)" : " ") }
-                    }
-                } else {
-                    AxisMarks(values: runs.map { Double($0.start) - 0.5 } + [Double(end) + 0.5]) { mark in
-                        let run = runs.first { Double($0.start) - 0.5 == mark.as(Double.self) }
-                        AxisValueLabel(centered: true, collisionResolution: .greedy(minimumSpacing: 4)) {
-                            Text(run.map { $0.weeks[0].mesocycle.map { "M\($0.number)" } ?? "F" } ?? " ")
-                        }
-                    }
-                }
-            }
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
-            .chartXSelection(value: Binding(get: { selected.map(Double.init) }, set: { if let x = $0 { selected = Int(x.rounded()) } }))
+            .chartXSelection(value: $selected)
             .frame(height: 190)
         }
     }

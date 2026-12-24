@@ -111,13 +111,13 @@ private struct ExerciseLibrary: View {
     }
 
     private func mine(_ e: Exercise, detail: String?) -> some View {
-        NavigationLink(value: Route.exercise(id: e.id, range: .mesocycle)) {
+        NavigationLink(value: Route.exercise(id: e.id, range: .recent)) {
             HStack {
                 ExerciseRow(
                     name: e.label, detail: [detail, v.homeGym(of: e)?.name, e.archived ? "Archived" : nil].compactMap(\.self).joined(separator: " · "),
                     catalogueId: e.catalogueId)
                 Spacer()
-                Text(v.lifetimeTops(e.id).allTimeBest?.top.short ?? "–").monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                Text(v.tops(e.id, over: .allTime, at: .now).allTimeBest?.top.short ?? "–").monospacedDigit().foregroundStyle(.secondary).fixedSize()
             }
             .opacity(e.archived ? 0.5 : 1)
             .accessibilityElement(children: .combine)
@@ -142,7 +142,7 @@ extension SetLog {
     var short: String { "\(Format.kg(weightKg)) × \(reps)" }
 }
 
-/// Add an exercise to a workout or a day: search yours and the catalogue, then tap; or create a new one.
+/// Add an exercise to a workout or a routine: search yours and the catalogue, then tap; or create a new one.
 struct ExercisePicker: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss

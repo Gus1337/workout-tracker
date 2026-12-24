@@ -5,12 +5,8 @@ import Foundation
 public enum RowID {
     public static func new() -> String { UUID().uuidString.lowercased() }
 
-    // A planned session and its sets get the same id on every device, so logging the same slot
-    // twice while offline merges instead of breaking a unique constraint.
-    // Never change how they are made: rows already saved in Supabase use them.
-
-    public static func plannedSession(dayId: String, week: Int) -> String { v5("session:\(dayId):\(week)") }
-
+    /// A set gets the same id every time, so logging the same one twice merges instead of breaking
+    /// a unique constraint. Never change how it is made: rows already saved in Supabase use it.
     public static func set(sessionId: String, exerciseId: String, setNumber: Int) -> String {
         v5("set:\(sessionId):\(exerciseId):\(setNumber)")
     }

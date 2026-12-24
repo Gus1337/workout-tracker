@@ -21,9 +21,9 @@ public struct Op: Codable, Equatable, Sendable {
 
 public enum Row: Codable, Equatable, Sendable {
     case exercise(Exercise)
-    case mesocycle(Mesocycle)
-    case workoutDay(WorkoutDay)
-    case dayExercise(DayExercise)
+    case routine(Routine)
+    case routineExercise(RoutineExercise)
+    case scheduleEntry(ScheduleEntry)
     case session(Session)
     case setLog(SetLog)
     case gym(Gym)
@@ -33,9 +33,9 @@ public enum Row: Codable, Equatable, Sendable {
     public var table: String {
         switch self {
         case .exercise: "exercises"
-        case .mesocycle: "mesocycles"
-        case .workoutDay: "workout_days"
-        case .dayExercise: "day_exercises"
+        case .routine: "routines"
+        case .routineExercise: "routine_exercises"
+        case .scheduleEntry: "schedule_entries"
         case .session: "sessions"
         case .setLog: "set_logs"
         case .gym: "gyms"
@@ -47,9 +47,9 @@ public enum Row: Codable, Equatable, Sendable {
     public var id: String {
         switch self {
         case .exercise(let r): r.id
-        case .mesocycle(let r): r.id
-        case .workoutDay(let r): r.id
-        case .dayExercise(let r): r.id
+        case .routine(let r): r.id
+        case .routineExercise(let r): r.id
+        case .scheduleEntry(let r): r.id
         case .session(let r): r.id
         case .setLog(let r): r.id
         case .gym(let r): r.id
@@ -67,9 +67,9 @@ public enum Row: Codable, Equatable, Sendable {
     public var payload: any Encodable & Sendable {
         switch self {
         case .exercise(let r): r
-        case .mesocycle(let r): r
-        case .workoutDay(let r): r
-        case .dayExercise(let r): r
+        case .routine(let r): r
+        case .routineExercise(let r): r
+        case .scheduleEntry(let r): r
         case .session(let r): r
         case .setLog(let r): r
         case .gym(let r): r
@@ -79,4 +79,53 @@ public enum Row: Codable, Equatable, Sendable {
     }
 
     func isSameRow(as other: Row) -> Bool { table == other.table && id == other.id }
+}
+
+/// A write as found in the outbox file, which an app version from before routines may have saved.
+struct SavedOp: Decodable {
+    /// nil for a change to a mesocycle or its days: there is nothing left to apply it to.
+    let op: Op?
+
+    init(from decoder: Decoder) throws {
+        do {
+            op = try Op(from: decoder)
+        } catch {
+            guard let old = try? OldOp(from: decoder) else { throw error }
+            guard case .dayExercise(let r) = old.row else {
+                op = nil
+                return
+            }
+            // The day became a routine, and its exercises routine exercises, all with the same ids.
+            op = Op(old.kind, .routineExercise(RoutineExercise(
+                id: r.id, routineId: r.workoutDayId, exerciseId: r.exerciseId, position: r.position,
+                targetSets: r.targetSets, repMin: r.repMin, repMax: r.repMax)))
+        }
+    }
+
+    private struct OldOp: Decodable {
+        let kind: Op.Kind
+        let row: OldRow
+    }
+
+    private enum OldRow: Decodable {
+        case mesocycle(Ignored)
+        case workoutDay(Ignored)
+        case dayExercise(DayExercise)
+    }
+
+    private struct Ignored: Decodable {}
+
+    private struct DayExercise: Decodable {
+        let id, workoutDayId, exerciseId: String
+        let position, targetSets, repMin, repMax: Int
+
+        enum CodingKeys: String, CodingKey {
+            case id, position
+            case workoutDayId = "workout_day_id"
+            case exerciseId = "exercise_id"
+            case targetSets = "target_sets"
+            case repMin = "rep_min"
+            case repMax = "rep_max"
+        }
+    }
 }

@@ -29,10 +29,17 @@ import Testing
     }
 
     @Test func settingsAreMatchedByUser() async throws {
-        try await backend { _ in (201, "") }.send(Op(.upsert, .settings(Settings(restSeconds: 90))))
+        try await backend { _ in (201, "") }.send(Op(.upsert, .settings(Settings(restSeconds: 90, scheduleMode: nil))))
         let r = try #require(await recorder.requests.first)
         #expect(r.url?.absoluteString == "https://x.supabase.co/rest/v1/user_settings?on_conflict=user_id")
         #expect(String(decoding: r.httpBody ?? Data(), as: UTF8.self) == #"{"rest_seconds":90}"#)
+    }
+
+    @Test func downloadsTheScheduleSettings() async throws {
+        _ = try await backend { _ in (200, "[]") }.pull()
+        let urls = await recorder.requests.compactMap { $0.url?.absoluteString }
+        #expect(urls.contains { $0.contains("user_settings") && $0.contains("schedule_mode") && $0.contains("rotation_since") })
+        #expect(!urls.contains { $0.contains("mesocycles") })
     }
 
     /// A delete without its filter would wipe the table.

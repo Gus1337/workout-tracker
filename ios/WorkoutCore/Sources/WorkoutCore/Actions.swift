@@ -16,7 +16,7 @@ extension Store {
 // MARK: - Logging
 
 extension Store {
-    /// The date and gym picked for a planned day before its first set.
+    /// The date and gym picked for a workout before its first set.
     public struct SessionDraft: Sendable {
         public var gymId: String?
         public var startedAt: Date?
@@ -26,19 +26,20 @@ extension Store {
         }
     }
 
-    /// Log a set of a planned day. The session is created with its first set, so just opening a
-    /// day doesn't log it.
-    public func logSet(day: WorkoutDay, week: Int, draft: SessionDraft, exerciseId: String, setNumber: Int, weightKg: Double, reps: Int) throws {
-        let sessionId: String
-        if let existing = try current().session(day: day.id, week: week) {
-            sessionId = existing.id
-        } else {
-            sessionId = RowID.plannedSession(dayId: day.id, week: week)
-            try enqueue(.upsert, .session(Session(
-                id: sessionId, mesocycleId: day.mesocycleId, workoutDayId: day.id, week: week,
-                gymId: draft.gymId, startedAt: Timestamp.string(draft.startedAt ?? now()))))
+    /// Start a workout from a routine and return its id. Call this with the first set, so just
+    /// opening a routine doesn't log anything. Copies the exercises and their targets: changing the
+    /// routine later leaves the workout as it was.
+    @discardableResult
+    public func startRoutine(_ routineId: String, draft: SessionDraft = .init()) throws -> String {
+        let v = try current()
+        let session = Session(routineId: routineId, gymId: draft.gymId, startedAt: Timestamp.string(draft.startedAt ?? now()))
+        try enqueue(.upsert, .session(session))
+        for (i, entry) in v.entries(ofRoutine: routineId).enumerated() {
+            try enqueue(.upsert, .sessionExercise(SessionExercise(
+                sessionId: session.id, exerciseId: entry.exerciseId, position: i + 1,
+                targetSets: entry.targetSets, repMin: entry.repMin, repMax: entry.repMax)))
         }
-        try logSet(sessionId: sessionId, exerciseId: exerciseId, setNumber: setNumber, weightKg: weightKg, reps: reps)
+        return session.id
     }
 
     /// Log a set, or correct the one already logged under that number.
@@ -55,13 +56,10 @@ extension Store {
 // MARK: - Sessions
 
 extension Store {
-    /// Start a freestyle workout and return its id. It counts toward the active mesocycle's
-    /// current week when there is one.
+    /// Start a freestyle workout and return its id.
     @discardableResult
     public func startFreestyle() throws -> String {
-        let v = try current()
-        let meso = v.activeMesocycle
-        let session = Session(mesocycleId: meso?.id, week: meso.map(v.currentWeek), gymId: v.lastGymId, startedAt: timestamp)
+        let session = Session(gymId: try current().lastGymId, startedAt: timestamp)
         try enqueue(.upsert, .session(session))
         return session.id
     }
@@ -97,7 +95,7 @@ extension Store {
     }
 }
 
-// MARK: - Exercises of a freestyle session
+// MARK: - Exercises of a workout
 
 extension Store {
     /// Rewrite positions 1..n in the given order, creating rows for exercises that only have sets.
@@ -133,61 +131,175 @@ extension Store {
     }
 }
 
-// MARK: - Plan
+// MARK: - Routines
 
 extension Store {
-    private func arrange(_ items: [DayExercise]) throws {
-        for (i, item) in items.enumerated() where item.position != i + 1 {
-            var item = item
-            item.position = i + 1
-            try enqueue(.upsert, .dayExercise(item))
+    /// Create or rename a routine.
+    public func saveRoutine(_ routine: Routine) throws {
+        var r = routine
+        r.name = r.name.trimmed
+        if r.name.isEmpty { throw ActionError("Name is required") }
+        let v = try current()
+        if let clash = v.data.routines.first(where: { $0.id != r.id && $0.name.lowercased() == r.name.lowercased() }) {
+            throw ActionError("“\(clash.name)” already exists" + (clash.archived ? " but is archived. Restore it instead" : ""))
         }
+        try enqueue(.upsert, .routine(r))
     }
 
-    public func addExercise(_ exerciseId: String, toDay dayId: String) throws {
-        let position = try current().plan(of: dayId).count + 1
-        try enqueue(.upsert, .dayExercise(DayExercise(workoutDayId: dayId, exerciseId: exerciseId, position: position)))
+    /// Create a routine at the end of the list and return its id.
+    @discardableResult
+    public func addRoutine(named name: String) throws -> String {
+        let routine = Routine(name: name, position: (try current().routines.last?.position ?? 0) + 1)
+        try saveRoutine(routine)
+        return routine.id
+    }
+
+    /// Copy a routine with its exercises, as "Upper copy", and return the new one's id.
+    @discardableResult
+    public func duplicateRoutine(_ routine: Routine) throws -> String {
+        let v = try current()
+        let taken = Set(v.data.routines.map { $0.name.lowercased() })
+        let names = ["\(routine.name) copy"] + (2...taken.count + 2).map { "\(routine.name) copy \($0)" }
+        let id = try addRoutine(named: names.first { !taken.contains($0.lowercased()) }!)
+        for var item in v.exercises(of: routine.id) {
+            item.id = RowID.new()
+            item.routineId = id
+            try enqueue(.upsert, .routineExercise(item))
+        }
+        return id
     }
 
     /// Reorder, with the offsets SwiftUI's onMove gives.
-    public func movePlan(from source: IndexSet, to destination: Int, inDay dayId: String) throws {
-        try arrange(try current().plan(of: dayId).moving(source, to: destination))
+    public func moveRoutines(from source: IndexSet, to destination: Int) throws {
+        for (i, var routine) in try current().routines.moving(source, to: destination).enumerated() where routine.position != i + 1 {
+            routine.position = i + 1
+            try enqueue(.upsert, .routine(routine))
+        }
     }
 
-    public func removeFromPlan(_ item: DayExercise) throws {
-        try enqueue(.delete, .dayExercise(item))
-        try arrange(try current().plan(of: item.workoutDayId))
-    }
-
-    public func updatePlan(_ item: DayExercise) throws {
-        var item = item
-        item.repMax = max(item.repMin, item.repMax)
-        try enqueue(.upsert, .dayExercise(item))
-    }
-
-    /// Start the next mesocycle from this one's plan: same days and exercises, no logs.
-    /// The old one is marked done first, because the DB allows only one active mesocycle.
-    @discardableResult
-    public func startNextMesocycle(from old: Mesocycle) throws -> Mesocycle {
+    /// Hide a routine and take it off the schedule, or bring it back. Its workouts are kept.
+    public func setArchived(_ archived: Bool, _ routine: Routine) throws {
         let v = try current()
-        if v.data.mesocycles.contains(where: { $0.number == old.number + 1 }) {
-            throw ActionError("Mesocycle \(old.number + 1) already exists")
+        var r = routine
+        r.archived = archived
+        if archived {
+            let entries = v.data.schedule.filter { $0.routineId == r.id }
+            if entries.contains(where: { $0.kind == .rotation }) { try keepRound() }
+            for entry in entries { try enqueue(.delete, .scheduleEntry(entry)) }
+            try arrange(try current().rotationEntries)
+        } else {
+            r.position = (v.routines.last?.position ?? 0) + 1
         }
-        var finished = old
-        finished.status = .done
-        let next = Mesocycle(number: old.number + 1, weeks: old.weeks, startedAt: Timestamp.day(now()), status: .active)
-        try enqueue(.upsert, .mesocycle(finished))
-        try enqueue(.upsert, .mesocycle(next))
-        for day in v.days(of: old.id) {
-            let newDay = WorkoutDay(mesocycleId: next.id, position: day.position, name: day.name)
-            try enqueue(.upsert, .workoutDay(newDay))
-            for var item in v.plan(of: day.id) {
-                item.id = RowID.new()
-                item.workoutDayId = newDay.id
-                try enqueue(.upsert, .dayExercise(item))
-            }
+        try enqueue(.upsert, .routine(r))
+    }
+
+    private func arrange(_ items: [RoutineExercise]) throws {
+        for (i, var item) in items.enumerated() where item.position != i + 1 {
+            item.position = i + 1
+            try enqueue(.upsert, .routineExercise(item))
         }
-        return next
+    }
+
+    public func addExercise(_ exerciseId: String, toRoutine id: String) throws {
+        let position = (try current().exercises(of: id).last?.position ?? 0) + 1
+        try enqueue(.upsert, .routineExercise(RoutineExercise(routineId: id, exerciseId: exerciseId, position: position)))
+    }
+
+    /// Reorder, with the offsets SwiftUI's onMove gives.
+    public func moveExercises(from source: IndexSet, to destination: Int, inRoutine id: String) throws {
+        try arrange(try current().exercises(of: id).moving(source, to: destination))
+    }
+
+    public func removeFromRoutine(_ item: RoutineExercise) throws {
+        try enqueue(.delete, .routineExercise(item))
+        try arrange(try current().exercises(of: item.routineId))
+    }
+
+    /// Change the targets. The position stays: it can have moved since the item was read.
+    public func updateTargets(_ item: RoutineExercise) throws {
+        guard var saved = try current().exercises(of: item.routineId).first(where: { $0.id == item.id }) else { return }
+        saved.targetSets = item.targetSets
+        saved.repMin = item.repMin
+        saved.repMax = max(item.repMin, item.repMax)
+        try enqueue(.upsert, .routineExercise(saved))
+    }
+}
+
+// MARK: - Schedule
+
+extension Store {
+    private func updateSettings(_ change: (inout Settings) -> Void) throws {
+        var s = try current().data.settings ?? Settings()
+        change(&s)
+        try enqueue(.upsert, .settings(s))
+    }
+
+    /// Both ways of scheduling keep their own setup.
+    public func setScheduleMode(_ mode: ScheduleMode) throws { try updateSettings { $0.scheduleMode = mode } }
+
+    /// Give a weekday (1 = Monday) a routine, or make it a rest day.
+    public func setRoutine(_ routineId: String?, onWeekday weekday: Int) throws {
+        // All entries: two devices can have filled the same day.
+        var entries = try current().data.schedule.filter { $0.kind == .week && $0.position == weekday }.sorted { $0.id < $1.id }
+        if let routineId {
+            var entry = entries.isEmpty ? ScheduleEntry(kind: .week, position: weekday, routineId: nil) : entries.removeFirst()
+            entry.routineId = routineId
+            try enqueue(.upsert, .scheduleEntry(entry))
+        }
+        for entry in entries { try enqueue(.delete, .scheduleEntry(entry)) }
+    }
+
+    /// Editing the loop must not bring back workouts of earlier rounds, so what counts from now on
+    /// starts with the round in progress. Call before each edit.
+    private func keepRound() throws {
+        let v = try current()
+        let start = v.rotation.roundStart ?? now()
+        if let since = v.rotationSince, abs(since.timeIntervalSince(start)) < 1 { return }
+        try updateSettings {
+            $0.scheduleMode = $0.scheduleMode ?? .week
+            $0.rotationSince = Timestamp.string(start)
+        }
+    }
+
+    private func arrange(_ entries: [ScheduleEntry]) throws {
+        for (i, var entry) in entries.enumerated() where entry.position != i + 1 {
+            entry.position = i + 1
+            try enqueue(.upsert, .scheduleEntry(entry))
+        }
+    }
+
+    /// Add a routine to the end of the loop, or a rest day (nil).
+    public func addToRotation(_ routineId: String?) throws {
+        try keepRound()
+        let position = (try current().rotationEntries.last?.position ?? 0) + 1
+        try enqueue(.upsert, .scheduleEntry(ScheduleEntry(kind: .rotation, position: position, routineId: routineId)))
+    }
+
+    /// Reorder, with the offsets SwiftUI's onMove gives.
+    public func moveRotation(from source: IndexSet, to destination: Int) throws {
+        try keepRound()
+        try arrange(try current().rotationEntries.moving(source, to: destination))
+    }
+
+    public func removeFromRotation(_ entry: ScheduleEntry) throws {
+        try keepRound()
+        try enqueue(.delete, .scheduleEntry(entry))
+        try arrange(try current().rotationEntries)
+    }
+
+    public func setWorkoutsPerWeek(_ count: Int) throws {
+        try updateSettings {
+            $0.scheduleMode = $0.scheduleMode ?? .week
+            $0.rotationPerWeek = min(14, max(1, count))
+        }
+    }
+
+    /// Start the loop over from its first workout.
+    public func restartRotation() throws {
+        try updateSettings {
+            $0.scheduleMode = $0.scheduleMode ?? .week
+            $0.rotationSince = timestamp
+        }
     }
 }
 
@@ -263,7 +375,7 @@ extension Store {
     }
 
     public func setDefaultRest(_ seconds: Int) throws {
-        try enqueue(.upsert, .settings(Settings(restSeconds: min(1800, max(0, seconds)))))
+        try updateSettings { $0.restSeconds = min(1800, max(0, seconds)) }
     }
 }
 

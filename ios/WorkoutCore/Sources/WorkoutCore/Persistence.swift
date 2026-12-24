@@ -16,7 +16,7 @@ struct Persistence {
         guard FileManager.default.fileExists(atPath: outboxURL.path) else { return [] }
         let data = try Data(contentsOf: outboxURL)
         do {
-            return try JSONDecoder().decode([Op].self, from: data)
+            return try JSONDecoder().decode([SavedOp].self, from: data).compactMap(\.op)
         } catch {
             // Never overwrite sets we failed to read: move the file aside so they can be recovered.
             try FileManager.default.moveItem(at: outboxURL, to: directory.appending(path: "outbox-unreadable-\(UUID().uuidString).json"))

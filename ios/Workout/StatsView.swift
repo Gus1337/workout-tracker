@@ -13,51 +13,77 @@ struct StatsView: View {
 }
 
 private struct Stats: View {
+    private enum Page { case overview, muscles, lifts }
     let v: DataView
+    @State private var page = Page.overview
     @State private var range = ProgressRange.recent
 
     var body: some View {
-        let now = Date.now
-        let volume = v.volume(weekOf: now)
-        let exercises = v.statsExercises(over: range, at: now)
         List {
-            Section {
-                ForEach(volume, id: \.muscle) { VolumeRow(volume: $0) }
-                if volume.isEmpty { Text("Nothing planned or logged this week.").foregroundStyle(.secondary) }
-            } header: {
-                Text("Sets per muscle · This week")
-            } footer: {
-                Text("Logged since Monday, of what your schedule adds up to. Primary muscle counts 1 set, secondary 0.5.")
+            Picker("Show", selection: $page) {
+                Text("Overview").tag(Page.overview)
+                Text("Muscles").tag(Page.muscles)
+                Text("Lifts").tag(Page.lifts)
             }
-            Section {
-                NavigationLink(value: Route.workouts) { LabeledContent("All Workouts", value: "\(v.workoutsByWeek.reduce(0) { $0 + $1.sessions.count })") }
+            .pickerStyle(.segmented)
+            .listRowBackground(Color.clear).listRowInsets(.init())
+            switch page {
+            case .overview: StatsOverview(v: v)
+            case .muscles: Muscles(v: v)
+            case .lifts: Lifts(v: v, range: $range)
             }
-            Section("Progress") {
-                RangePicker(range: $range)
-                if let mover = v.topMover(exercises, over: range, at: now) {
-                    NavigationLink(value: Route.exercise(id: mover.exercise.id, range: range)) {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("Top mover \(range.phrase)").font(.footnote).foregroundStyle(.secondary)
-                                Text(mover.exercise.label).fontWeight(.semibold)
-                            }
-                            Spacer()
-                            Text("+\(Format.kg(mover.delta)) kg").fontWeight(.semibold).foregroundStyle(.tint).fixedSize()
+        }
+    }
+}
+
+private struct Muscles: View {
+    let v: DataView
+
+    var body: some View {
+        let volume = v.volume(weekOf: .now)
+        Section {
+            ForEach(volume, id: \.muscle) { VolumeRow(volume: $0) }
+            if volume.isEmpty { Text("Nothing planned or logged this week.").foregroundStyle(.secondary) }
+        } header: {
+            Text("Sets per muscle · This week")
+        } footer: {
+            Text("Logged since Monday, of what your schedule adds up to. Primary muscle counts 1 set, secondary 0.5.")
+        }
+    }
+}
+
+private struct Lifts: View {
+    let v: DataView
+    @Binding var range: ProgressRange
+
+    var body: some View {
+        let now = Date.now
+        let exercises = v.statsExercises(over: range, at: now)
+        Section {
+            RangePicker(range: $range)
+            if let mover = v.topMover(exercises, over: range, at: now) {
+                NavigationLink(value: Route.exercise(id: mover.exercise.id, range: range)) {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("Top mover \(range.phrase)").font(.footnote).foregroundStyle(.secondary)
+                            Text(mover.exercise.label).fontWeight(.semibold)
                         }
+                        Spacer()
+                        Text("+\(Format.kg(mover.delta)) kg").fontWeight(.semibold).foregroundStyle(.tint).fixedSize()
                     }
                 }
-                // 12 weeks: latest top set. All time: best set ever. Both with the change over the range.
-                ForEach(exercises) { exercise in
-                    let tops = v.tops(exercise.id, over: range, at: now)
-                    let top = range == .allTime ? tops.allTimeBest?.top : tops.last?.top
-                    NavigationLink(value: Route.exercise(id: exercise.id, range: range)) {
-                        LabeledContent(exercise.label) {
-                            HStack(spacing: 10) {
-                                if tops.weightChange != 0 { Text(tops.weightChange.signedKg).font(.footnote) }
-                                Text(top?.short ?? "–")
-                            }
-                            .monospacedDigit().fixedSize()
+            }
+            // 12 weeks: latest top set. All time: best set ever. Both with the change over the range.
+            ForEach(exercises) { exercise in
+                let tops = v.tops(exercise.id, over: range, at: now)
+                let top = range == .allTime ? tops.allTimeBest?.top : tops.last?.top
+                NavigationLink(value: Route.exercise(id: exercise.id, range: range)) {
+                    LabeledContent(exercise.label) {
+                        HStack(spacing: 10) {
+                            if tops.weightChange != 0 { Text(tops.weightChange.signedKg).font(.footnote) }
+                            Text(top?.short ?? "–")
                         }
+                        .monospacedDigit().fixedSize()
                     }
                 }
             }
@@ -84,15 +110,7 @@ struct WorkoutList: View {
             ForEach(weeks) { week in
                 Section(week.start?.weekLabel ?? "No date") {
                     ForEach(week.sessions) { session in
-                        NavigationLink(value: Route.workout(sessionId: session.id)) {
-                            LabeledContent {
-                                Text(v.sets(in: session.id).count.counted("set")).monospacedDigit()
-                            } label: {
-                                Text(v.name(of: session))
-                                Text([v.date[session.id]?.formatted(.dateTime.weekday(.wide).day().month()), session.gymId.flatMap { v.gym[$0]?.name }]
-                                    .compactMap(\.self).joined(separator: " · "))
-                            }
-                        }
+                        WorkoutRow(v: v, session: session)
                     }
                 }
             }
@@ -101,6 +119,24 @@ struct WorkoutList: View {
             if weeks.isEmpty { ContentUnavailableView("No Workouts Yet", systemImage: "figure.strengthtraining.traditional", description: Text("They show here once you log a set.")) }
         }
         .navigationTitle("Workouts")
+    }
+}
+
+/// Opens a logged workout.
+struct WorkoutRow: View {
+    let v: DataView
+    let session: Session
+
+    var body: some View {
+        NavigationLink(value: Route.workout(sessionId: session.id)) {
+            LabeledContent {
+                Text(v.sets(in: session.id).count.counted("set")).monospacedDigit()
+            } label: {
+                Text(v.name(of: session))
+                Text([v.date[session.id]?.formatted(.dateTime.weekday(.wide).day().month()), session.gymId.flatMap { v.gym[$0]?.name }]
+                    .compactMap(\.self).joined(separator: " · "))
+            }
+        }
     }
 }
 

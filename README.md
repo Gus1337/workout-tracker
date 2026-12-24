@@ -6,7 +6,7 @@ sign-in) as the backend.
 - **Today**: what is up, this week's progress, logging from a routine or freestyle, rest timer, "beat last time"
 - **Plan**: your own routines, and a schedule: a fixed week or a rotation
 - **Exercises**: your exercises, and a catalogue of 1,216 to add from, with pictures and how-to steps
-- **Stats**: sets per muscle against the schedule, top weight per week, every logged workout
+- **Stats**: totals, week streak and a year of activity; sets per muscle against the schedule; top weight per week; every logged workout
 - **Settings**: default rest, gyms, sync status, sign out
 
 It replaced a Next.js web app, last present in commit `a8a7ebc`.

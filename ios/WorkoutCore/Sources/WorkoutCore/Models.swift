@@ -270,6 +270,11 @@ public struct SetLog: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+extension [SetLog] {
+    /// Heaviest weight, then most reps.
+    public var top: SetLog? { reduce(nil) { best, s in best == nil || s.beats(best) ? s : best } }
+}
+
 /// One row per user in user_settings, keyed by user_id (not by an id column).
 public struct Settings: Codable, Hashable, Sendable {
     public var restSeconds: Int

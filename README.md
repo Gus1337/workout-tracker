@@ -159,6 +159,24 @@ anything is unsynced.
   reload. (`npm run dev` deliberately skips the service worker.)
 - `npm test` runs the selector unit tests (Vitest): progress, volume, "Next" and freestyle ordering.
 
+## iOS app (in progress)
+
+A native SwiftUI app in `ios/`, using the same Supabase data. So far: sign-in and a read-only Today.
+
+1. Run `ios/configure.sh` once. It copies the Supabase URL and publishable key from `.env.local`.
+2. Open `ios/Workout.xcodeproj` in Xcode. Under *Workout target → Signing & Capabilities*, choose your
+   Apple ID as the team (add it first under *Xcode → Settings → Accounts*).
+3. Connect the iPhone, turn on *Settings → Privacy & Security → Developer Mode*, select the phone in
+   Xcode and press **Run**. If iOS blocks the app the first time, trust your Apple ID under
+   *Settings → General → VPN & Device Management*.
+
+4. In Supabase, add `com.gustavhillmann.workout://auth` under *Authentication → URL Configuration →
+   Redirect URLs*. The app signs in with the emailed link, which this lets open the app. Request the
+   link in the app and open it on the same iPhone.
+
+With a free Apple account the app stops opening after 7 days: press **Run** again. Don't delete the
+app first, or sets that haven't synced are lost.
+
 ## Deploying to Vercel
 
 1. **Push to GitHub** (private repo):

@@ -19,6 +19,8 @@ public final class Store {
     public private(set) var outbox: [Op] = []
     public private(set) var status = Status.idle
     public private(set) var signedOut = false
+    /// Why the last download was refused, when it wasn't just a missing connection.
+    public private(set) var syncError: String?
     /// Set when saved writes could not be read at launch. The file is kept for recovery.
     public private(set) var loadError: String?
 
@@ -105,6 +107,11 @@ public final class Store {
 
     // MARK: Sync
 
+    private var isStale: Bool { lastPull.map { now().timeIntervalSince($0) > Self.pullInterval } ?? true }
+
+    /// Whether a sync would have anything to do.
+    public var needsSync: Bool { !outbox.isEmpty || isStale }
+
     /// Send queued writes, then download if the local copy is old (or `pull` is true).
     /// Safe to call at any time; overlapping calls run one after the other.
     public func sync(pull: Bool = false) async {
@@ -122,9 +129,11 @@ public final class Store {
                 try await syncOnce(pull: pull)
                 status = .idle
                 signedOut = false
+                syncError = nil
             } catch {
                 status = .offline
                 if error == .signedOut { signedOut = true }
+                if case .rejected(let message) = error { syncError = message } else { syncError = nil }
             }
             pull = false
         } while again && status == .idle
@@ -139,8 +148,7 @@ public final class Store {
             if applied == 0 || refused == 0 { break }
         }
         guard generation == started else { return }
-        let due = lastPull.map { now().timeIntervalSince($0) > Self.pullInterval } ?? true
-        guard pull || due || snapshot == nil else { return }
+        guard pull || isStale || snapshot == nil else { return }
         let fresh = try await backend.pull()
         guard generation == started else { return }
         snapshot = fresh

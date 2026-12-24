@@ -20,7 +20,11 @@ The server only handles auth and serves static page shells. All data is read and
 
 ## iOS app (in progress)
 
-`ios/WorkoutCore` is a Swift package with the native app's models, selectors, store and sync, and no UI. Run its tests with `swift test` from that folder. Both apps share the same Supabase data, so keep these in step:
+- `ios/WorkoutCore`: Swift package with models, selectors, store and sync, and no UI. Run its tests with `swift test` from that folder.
+- `ios/Workout`: the SwiftUI app. Files added to this folder join the build automatically; don't list them in the project file. Launch with `-demo` for sample data without signing in.
+- `ios/configure.sh` writes the Supabase URL and publishable key to `Config.local.xcconfig` (not in git) from `.env.local`.
+
+Both apps share the same Supabase data, so keep these in step:
 
 - `RowID.swift` ↔ `src/lib/ids.ts`: ids of planned sessions and sets must be identical in both.
 - `Models.swift` ↔ `src/lib/types.ts` and the migrations. Rows with optional columns encode `nil` as `null` by hand; a new optional column must be added there too.

@@ -21,10 +21,13 @@ public struct Exercise: Codable, Hashable, Identifiable, Sendable {
     public var weightStep: Double
     /// nil = use the default from settings.
     public var restSeconds: Int?
+    /// The catalogue entry this is a version of, for its picture and steps. Several may share one.
+    public var catalogueId: String?
 
     public init(
         id: String = RowID.new(), name: String = "", variant: String = "", gymId: String? = nil, archived: Bool = false,
-        primaryMuscle: String = "Chest", secondaryMuscle: String? = nil, weightStep: Double = 2.5, restSeconds: Int? = nil
+        primaryMuscle: String = "Chest", secondaryMuscle: String? = nil, weightStep: Double = 2.5, restSeconds: Int? = nil,
+        catalogueId: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -35,6 +38,7 @@ public struct Exercise: Codable, Hashable, Identifiable, Sendable {
         self.secondaryMuscle = secondaryMuscle
         self.weightStep = weightStep
         self.restSeconds = restSeconds
+        self.catalogueId = catalogueId
     }
 
     /// "Chest press · Hammer Strength", or just the name when there is no variant.
@@ -47,6 +51,7 @@ public struct Exercise: Codable, Hashable, Identifiable, Sendable {
         case secondaryMuscle = "secondary_muscle"
         case weightStep = "weight_step"
         case restSeconds = "rest_seconds"
+        case catalogueId = "catalogue_id"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -60,6 +65,7 @@ public struct Exercise: Codable, Hashable, Identifiable, Sendable {
         try c.encode(secondaryMuscle, forKey: .secondaryMuscle)
         try c.encode(weightStep, forKey: .weightStep)
         try c.encode(restSeconds, forKey: .restSeconds)
+        try c.encode(catalogueId, forKey: .catalogueId)
     }
 }
 

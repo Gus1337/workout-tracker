@@ -210,6 +210,26 @@ extension Store {
         try enqueue(.upsert, .exercise(e))
     }
 
+    /// Make a catalogue entry one of your exercises and return its id. Reuses (or restores) your own
+    /// version if you have one, keeping its name and muscles.
+    @discardableResult
+    public func addFromCatalogue(_ entry: CatalogueEntry) throws -> String {
+        let exercises = try current().data.exercises
+        let linked = exercises.filter { $0.catalogueId == entry.id }
+        let sameName = exercises.first { $0.catalogueId == nil && $0.variant.isEmpty && $0.name.lowercased() == entry.name.lowercased() }
+        guard var mine = linked.first(where: { !$0.archived }) ?? linked.first ?? sameName else {
+            let new = Exercise(entry)
+            try saveExercise(new)
+            return new.id
+        }
+        if mine.archived || mine.catalogueId == nil {
+            mine.archived = false
+            mine.catalogueId = entry.id
+            try enqueue(.upsert, .exercise(mine))
+        }
+        return mine.id
+    }
+
     /// Hide an exercise from the library and pickers, or bring it back. History is kept.
     public func setArchived(_ archived: Bool, _ exercise: Exercise) throws {
         var e = exercise

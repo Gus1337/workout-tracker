@@ -9,11 +9,7 @@ struct StatsView: View {
                 if let meso = v.activeMesocycle {
                     MesocycleStats(v: v, meso: meso)
                 } else {
-                    ContentUnavailableView {
-                        Label("No Active Mesocycle", systemImage: "chart.bar")
-                    } actions: {
-                        NavigationLink("All Exercises", value: Route.library)
-                    }
+                    ContentUnavailableView("No Active Mesocycle", systemImage: "chart.bar", description: Text("Each exercise still shows its progress under Exercises."))
                 }
             }
             .navigationTitle("Stats")
@@ -67,7 +63,6 @@ private struct MesocycleStats: View {
                     }
                 }
             }
-            Section { NavigationLink("All Exercises", value: Route.library) }
         }
     }
 }
@@ -131,6 +126,11 @@ struct ExerciseProgress: View {
                         .compactMap(\.self).joined(separator: " · "))
                 } footer: {
                     Text("Top set of each week.")
+                }
+                if let entry = exercise.catalogueId.flatMap({ Catalogue.shared[$0] }) {
+                    NavigationLink(value: Route.catalogue(id: entry.id)) {
+                        ExerciseRow(name: "How to do it", detail: entry.name, catalogueId: entry.id)
+                    }
                 }
                 if range == .lifetime {
                     let best = v.bestPerMesocycle(exerciseId)

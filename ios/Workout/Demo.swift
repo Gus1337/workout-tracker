@@ -1,5 +1,7 @@
 #if DEBUG
-import Foundation
+import ImageIO
+import UIKit
+import UniformTypeIdentifiers
 import WorkoutCore
 
 /// Made-up data and a server that accepts everything. Used by previews and the -demo launch argument.
@@ -10,10 +12,29 @@ actor DemoBackend: Backend {
 
     func pull() async throws(BackendError) -> Snapshot { data }
 
+    /// Stands in for the real pictures: a bar moving up and down.
+    static let picture: MediaStore.Download = { path async throws(BackendError) in
+        let still = path.hasPrefix("still")
+        let data = NSMutableData()
+        let output = CGImageDestinationCreateWithData(data, (still ? UTType.jpeg : .gif).identifier as CFString, still ? 1 : 12, nil)!
+        for i in 0..<(still ? 1 : 12) {
+            let context = CGContext(data: nil, width: 180, height: 180, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill([CGRect(x: 0, y: 0, width: 180, height: 180)])
+            context.setFillColor(CGColor(red: 0.2, green: 0.3, blue: 0.6, alpha: 1))
+            let y = 40 + 15 * Double(min(i, 12 - i))
+            context.fill([CGRect(x: 30, y: y + 12, width: 120, height: 6), CGRect(x: 30, y: y, width: 12, height: 30), CGRect(x: 138, y: y, width: 12, height: 30)])
+            CGImageDestinationAddImage(output, context.makeImage()!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary)
+        }
+        CGImageDestinationFinalize(output)
+        return data as Data
+    }
+
     private static func sample() -> Snapshot {
         var s = Snapshot()
         let names = [("Bench press", "Chest"), ("Chest-supported row", "Back"), ("Lateral raise", "Shoulders"), ("Squat", "Quads"), ("Leg curl", "Hamstrings")]
-        s.exercises = names.map { Exercise(id: $0.0, name: $0.0, variant: $0.0 == "Lateral raise" ? "Cable" : "", primaryMuscle: $0.1) }
+        let entries = ["Bench press": "0025", "Lateral raise": "0178", "Squat": "0043", "Leg curl": "0599"]
+        s.exercises = names.map { Exercise(id: $0.0, name: $0.0, variant: $0.0 == "Lateral raise" ? "Cable" : "", primaryMuscle: $0.1, catalogueId: entries[$0.0]) }
         s.mesocycles = [Mesocycle(id: "m", number: 12, weeks: 5, status: .active)]
         s.workoutDays = ["Upper", "Lower", "Upper", "Lower"].enumerated().map { WorkoutDay(id: "d\($0)", mesocycleId: "m", position: $0 + 1, name: $1) }
         for day in s.workoutDays {

@@ -55,6 +55,15 @@ import Testing
         #expect(try await b.pull().gyms.map(\.id) == ["0", "1", "2", "3", "4"])
     }
 
+    @Test func downloadsPicturesSignedIn() async throws {
+        let data = try await backend { _ in (200, "jpg") }.media("still/0025.jpg")
+        #expect(data == Data("jpg".utf8))
+        let r = try #require(await recorder.requests.first)
+        #expect(r.url?.absoluteString == "https://x.supabase.co/storage/v1/object/authenticated/exercise-media/still/0025.jpg")
+        #expect(r.value(forHTTPHeaderField: "Authorization") == "Bearer jwt")
+        #expect(r.value(forHTTPHeaderField: "apikey") == "publishable")
+    }
+
     @Test func failuresAreClassified() async throws {
         let op = Op(.delete, .gym(Gym(id: "g", name: "x")))
         await #expect(throws: BackendError.rejected("duplicate key")) { try await backend { _ in (409, #"{"code":"23505","message":"duplicate key"}"#) }.send(op) }

@@ -10,6 +10,8 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
   - `Store.swift`: `snapshot` (last pull) + `outbox` (unsynced writes) = `view`, which every screen renders.
   - `DataView.swift`: pure reads over the view.
   - `Actions.swift`: writes, queued in the outbox.
+  - `Catalogue.swift`: the read-only exercise catalogue in `Resources/`. `Search.swift` ranks it and the user's own exercises.
+  - `MediaStore.swift`: exercise pictures, from the private `exercise-media` bucket, kept on the phone.
 - `ios/Workout`: the SwiftUI app. Files added to this folder join the build automatically; don't list them in the project file. Launch with `-demo` for sample data without signing in.
 - `ios/configure.sh` writes the Supabase URL and publishable key to `Config.local.xcconfig` (not in git) from `.env.local`.
 
@@ -24,6 +26,9 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
 - Generate ids on the phone with `RowID.new()`, except planned sessions and sets, which get ids derived from their slot. Never change how those are derived: saved rows use them.
 - Queue parents before children, and delete children explicitly before their parent.
 - Exercises are archived, never deleted. Show their names with `label`.
+- Never change or reuse a catalogue id: `exercises.catalogue_id` and the picture file names use them. Linking must not change an exercise's name or muscles.
+- A catalogue entry's `secondary` counts half a set in Stats, so isolation lifts have none; `also` is only shown.
+- Pictures are © Gym visual: never commit, crop or recolour them, and keep the credit on the catalogue screen.
 
 ## Database changes
 

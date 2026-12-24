@@ -7,7 +7,7 @@ enum Route: Hashable {
     case freestyle(sessionId: String)
     case day(id: String)
     case exercise(id: String, range: ProgressRange)
-    case library
+    case catalogue(id: String)
     case settings
 }
 
@@ -21,7 +21,7 @@ extension View {
                 case .freestyle(let id): FreestyleLogger(v: v, sessionId: id)
                 case .day(let id): DayEditor(v: v, dayId: id)
                 case .exercise(let id, let range): ExerciseProgress(v: v, exerciseId: id, range: range)
-                case .library: ExerciseLibrary(v: v)
+                case .catalogue(let id): if let entry = Catalogue.shared[id] { CatalogueEntryView(v: v, entry: entry) }
                 case .settings: EmptyView()
                 }
             } }

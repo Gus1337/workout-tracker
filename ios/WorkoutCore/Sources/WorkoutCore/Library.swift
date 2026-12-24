@@ -8,7 +8,7 @@ public struct MuscleGroup: Equatable, Identifiable, Sendable {
     public var id: String { muscle }
 }
 
-private func muscleOrder(_ a: String, _ b: String) -> Bool {
+func muscleOrder(_ a: String, _ b: String) -> Bool {
     func rank(_ m: String) -> Int { knownMuscles.firstIndex(of: m) ?? .max }
     return (rank(a), a) < (rank(b), b)
 }
@@ -26,32 +26,48 @@ extension DataView {
         return Set(knownMuscles + used).subtracting([""]).sorted(by: muscleOrder)
     }
 
-    private func matches(_ e: Exercise, _ query: String) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return q.isEmpty || [e.label, e.primaryMuscle, e.secondaryMuscle ?? "", homeGym(of: e)?.name ?? ""]
-            .contains { $0.localizedCaseInsensitiveContains(q) }
+    /// What an exercise is found by, including the name and equipment of its catalogue entry.
+    private func terms(_ e: Exercise) -> SearchTerms {
+        let entry = e.catalogueId.flatMap { Catalogue.shared[$0] }
+        return SearchTerms(
+            name: e.label, aliases: [entry?.name, entry?.alias], muscle: e.primaryMuscle,
+            extra: [e.secondaryMuscle, entry?.equipment, homeGym(of: e)?.name])
+    }
+
+    private func shown(_ muscle: String?, _ includeArchived: Bool) -> [Exercise] {
+        data.exercises.filter { (includeArchived || !$0.archived) && (muscle == nil || $0.primaryMuscle == muscle) }
+    }
+
+    /// Your exercises matching a search, best match first.
+    public func search(_ query: String, muscle: String? = nil, includeArchived: Bool = false) -> [Exercise] {
+        shown(muscle, includeArchived).sorted(by: labelOrder).ranked(for: query, by: terms)
+    }
+
+    /// Catalogue entries you already have a version of.
+    public var linkedCatalogueIds: Set<String> { Set(data.exercises.filter { !$0.archived }.compactMap(\.catalogueId)) }
+
+    public func versions(of entry: CatalogueEntry) -> [Exercise] {
+        data.exercises.filter { !$0.archived && $0.catalogueId == entry.id }.sorted(by: labelOrder)
     }
 
     /// The library grouped by primary muscle.
-    public func library(matching query: String = "", muscle: String? = nil, includeArchived: Bool = false) -> [MuscleGroup] {
-        let shown = data.exercises.filter {
-            (includeArchived || !$0.archived) && (muscle == nil || $0.primaryMuscle == muscle) && matches($0, query)
-        }
-        return Dictionary(grouping: shown, by: \.primaryMuscle)
+    public func library(muscle: String? = nil, includeArchived: Bool = false) -> [MuscleGroup] {
+        Dictionary(grouping: shown(muscle, includeArchived), by: \.primaryMuscle)
             .map { MuscleGroup(muscle: $0.key, exercises: $0.value.sorted(by: labelOrder)) }
             .sorted { muscleOrder($0.muscle, $1.muscle) }
     }
 
     /// Exercises to add to a workout: this gym's machines, then those with no home gym, then other
-    /// gyms'; within each, most recently trained first.
+    /// gyms'; within each, most recently trained first. A search ranks by match before that.
     public func pickable(at gymId: String?, excluding used: Set<String>, matching query: String = "") -> [Exercise] {
         var lastTrained: [String: String] = [:]
         for set in data.setLogs { lastTrained[set.exerciseId] = max(lastTrained[set.exerciseId] ?? "", set.loggedAt ?? "") }
         func group(_ e: Exercise) -> Int { e.gymId == nil ? 1 : e.gymId == gymId ? 0 : 2 }
-        return data.exercises.filter { !$0.archived && !used.contains($0.id) && matches($0, query) }.sorted { a, b in
+        return data.exercises.filter { !$0.archived && !used.contains($0.id) }.sorted { a, b in
             if group(a) != group(b) { return group(a) < group(b) }
             let (x, y) = (lastTrained[a.id] ?? "", lastTrained[b.id] ?? "")
             return x == y ? labelOrder(a, b) : x > y
         }
+        .ranked(for: query, by: terms)
     }
 }

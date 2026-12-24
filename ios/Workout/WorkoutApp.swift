@@ -33,13 +33,14 @@ struct RootView: View {
 }
 
 private struct MainTabs: View {
-    private enum Page { case today, plan, stats }
+    private enum Page { case today, plan, exercises, stats }
     @State private var page = Page.today
 
     var body: some View {
         TabView(selection: $page) {
             Tab("Today", systemImage: "figure.strengthtraining.traditional", value: Page.today) { TodayView { page = .plan } }
             Tab("Plan", systemImage: "calendar", value: Page.plan) { PlanView() }
+            Tab("Exercises", systemImage: "dumbbell", value: Page.exercises) { ExercisesView() }
             Tab("Stats", systemImage: "chart.line.uptrend.xyaxis", value: Page.stats) { StatsView() }
         }
     }

@@ -52,7 +52,8 @@ struct ScreenRulesTests {
 
     @Test func libraryGroupsByMuscleAndHidesArchived() {
         #expect(library.library().map(\.muscle) == ["Back", "Biceps", "Chest"])
-        #expect(library.library(matching: "biceps").flatMap(\.exercises).map(\.id) == ["recent", "old"])
+        #expect(library.search("biceps").map(\.id) == ["old", "recent"]) // main muscle before secondary
+        #expect(library.search("gone").isEmpty && library.search("gone", includeArchived: true).map(\.id) == ["gone"])
         #expect(library.library(muscle: "Chest", includeArchived: true).flatMap(\.exercises).map(\.id) == ["here", "gone", "other"])
     }
 }

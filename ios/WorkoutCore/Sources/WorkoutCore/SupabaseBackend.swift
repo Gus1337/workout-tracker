@@ -83,14 +83,24 @@ public struct SupabaseBackend: Backend {
             .appending(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }))
         r.httpMethod = method
         r.httpBody = body
-        r.timeoutInterval = 15
-        r.cachePolicy = .reloadIgnoringLocalCacheData
-        r.setValue(key, forHTTPHeaderField: "apikey")
-        r.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
         if body != nil {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.setValue("resolution=merge-duplicates,return=minimal", forHTTPHeaderField: "Prefer")
         }
+        return try await perform(r)
+    }
+
+    /// Download an exercise picture from the private storage bucket, e.g. "still/0025.jpg".
+    public func media(_ path: String) async throws(BackendError) -> Data {
+        try await perform(URLRequest(url: url.appending(path: "storage/v1/object/authenticated/exercise-media/\(path)")))
+    }
+
+    private func perform(_ request: URLRequest) async throws(BackendError) -> Data {
+        var r = request
+        r.timeoutInterval = 15
+        r.cachePolicy = .reloadIgnoringLocalCacheData
+        r.setValue(key, forHTTPHeaderField: "apikey")
+        r.setValue("Bearer \(try await token())", forHTTPHeaderField: "Authorization")
         let data: Data, response: URLResponse
         do { (data, response) = try await transport(r) } catch { throw .unavailable }
         let status = (response as? HTTPURLResponse)?.statusCode

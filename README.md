@@ -5,7 +5,8 @@ sign-in) as the backend.
 
 - **Today**: next session, week progress, planned and freestyle logging, rest timer, "beat last time"
 - **Plan**: weeks × days grid, day editor, start the next mesocycle
-- **Stats**: sets per muscle, top weight per week, exercise library
+- **Exercises**: your exercises, and a catalogue of 1,216 to add from, with pictures and how-to steps
+- **Stats**: sets per muscle, top weight per week
 - **Settings**: default rest, gyms, sync status, sign out
 
 It replaced a Next.js web app, last present in commit `a8a7ebc`.
@@ -40,6 +41,10 @@ Only needed for a new project.
 4. **Allow the sign-in link.** Under *Authentication → URL Configuration → Redirect URLs*, add
    `com.gustavhillmann.workout://auth`. Request the link in the app and open it on the same iPhone.
 
+The exercise pictures are in the private storage bucket `exercise-media`, which a migration creates:
+`still/<id>.jpg` and `clip/<id>.gif`, where `<id>` is the catalogue id. They were uploaded once and are
+not in git. Without them the app shows the exercise's initial instead.
+
 Every table has `user_id default auth.uid()` and an RLS policy, so you can only read and write your
 own rows. Supabase's built-in email sender allows only a few emails per hour.
 
@@ -62,6 +67,17 @@ Sign-out is blocked while anything is unsynced.
 **Exercises.** Name + variant is unique, and each variant has its own history. Exercises can't be
 deleted, because sets point at them. They are archived instead: hidden from the library and pickers,
 with their history kept.
+
+**Catalogue.** A read-only list shipped with the app, separate from your own exercises. Adding an entry
+makes an exercise of your own that points back to it with `catalogue_id`; the name and muscles are then
+yours to change. Several exercises can point at the same entry, for example the same lift on machines in
+two gyms. The app downloads the pictures of your own exercises after a sync, so they show offline. Other
+pictures download the first time you see them, and stay on the phone.
+
+The list comes from [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) (MIT, see
+`catalogue-LICENSE.txt` next to the data), with names and muscles cleaned up. The pictures are
+[© Gym visual](https://gymvisual.com/) and not covered by that licence: keep them private, unmodified
+and credited.
 
 ## Tests
 

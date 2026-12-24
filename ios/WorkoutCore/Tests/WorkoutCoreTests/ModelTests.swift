@@ -12,13 +12,13 @@ import Testing
         let session = try json(Session(id: "s"))
         for key in ["mesocycle_id", "workout_day_id", "week", "gym_id", "started_at", "finished_at"] { #expect(session[key] is NSNull, "\(key)") }
         let exercise = try json(Exercise(id: "e"))
-        for key in ["gym_id", "secondary_muscle", "rest_seconds"] { #expect(exercise[key] is NSNull, "\(key)") }
+        for key in ["gym_id", "secondary_muscle", "rest_seconds", "catalogue_id"] { #expect(exercise[key] is NSNull, "\(key)") }
         #expect(try json(Mesocycle(number: 1, weeks: 4, status: .done))["started_at"] is NSNull)
         #expect(try json(set("s", "e", 1, 1))["logged_at"] is NSNull)
     }
 
     @Test func rowsHaveExactlyTheDatabaseColumns() throws {
-        #expect(try json(Exercise()).keys.sorted() == ["archived", "gym_id", "id", "name", "primary_muscle", "rest_seconds", "secondary_muscle", "variant", "weight_step"])
+        #expect(try json(Exercise()).keys.sorted() == ["archived", "catalogue_id", "gym_id", "id", "name", "primary_muscle", "rest_seconds", "secondary_muscle", "variant", "weight_step"])
         #expect(try json(set("s", "e", 1, 1)).keys.sorted() == ["exercise_id", "id", "logged_at", "reps", "session_id", "set_number", "weight_kg"])
         #expect(try json(DayExercise(workoutDayId: "d", exerciseId: "e", position: 1)).keys.sorted()
             == ["exercise_id", "id", "position", "rep_max", "rep_min", "target_sets", "workout_day_id"])
@@ -27,7 +27,10 @@ import Testing
     @Test func readsASupabaseRow() throws {
         let row = #"{"id":"a","user_id":"u","name":"Row","variant":"","gym_id":null,"archived":false,"primary_muscle":"Back","secondary_muscle":"Biceps","weight_step":1.25,"rest_seconds":null,"created_at":"2026-12-14T10:00:00+00:00"}"#
         let e = try JSONDecoder().decode(Exercise.self, from: Data(row.utf8))
+        // Also what a phone saved before catalogue_id existed: it must still load.
         #expect(e == Exercise(id: "a", name: "Row", primaryMuscle: "Back", secondaryMuscle: "Biceps", weightStep: 1.25))
+        let linked = row.replacingOccurrences(of: #""rest_seconds":null"#, with: #""rest_seconds":null,"catalogue_id":"0025""#)
+        #expect(try JSONDecoder().decode(Exercise.self, from: Data(linked.utf8)).catalogueId == "0025")
     }
 
     /// Rows already saved in Supabase use these ids, so the values must never change.

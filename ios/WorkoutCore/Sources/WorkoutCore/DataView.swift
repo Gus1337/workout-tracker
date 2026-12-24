@@ -157,7 +157,9 @@ public struct MuscleVolume: Equatable, Sendable {
     public var planned = 0.0
 }
 
-public let knownMuscles = ["Back", "Biceps", "Triceps", "Chest", "Shoulders", "Quads", "Hamstrings", "Glutes", "Calves", "Core"]
+public let knownMuscles = [
+    "Back", "Biceps", "Triceps", "Forearms", "Chest", "Shoulders", "Quads", "Hamstrings", "Glutes", "Adductors", "Calves", "Core",
+]
 
 extension DataView {
     /// Sets per muscle for one week: primary muscle counts 1 set, secondary 0.5.

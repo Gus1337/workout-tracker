@@ -12,9 +12,13 @@ final class AppModel {
     /// Shown as an alert over whatever screen is open.
     var problem: String?
     let rest = RestTimer()
+    let media: MediaStore
     private let account: Account?
+    /// Entries whose pictures are on the phone, or on their way.
+    private var kept: Set<String> = []
 
-    private init(directory: URL, backend: any Backend, account: Account?) {
+    private init(directory: URL, backend: any Backend, media: @escaping MediaStore.Download, account: Account?) {
+        self.media = MediaStore(directory: directory.appending(path: "Media"), download: media)
         do {
             store = try Store(directory: directory, backend: backend)
         } catch {
@@ -32,13 +36,13 @@ final class AppModel {
         let config = Config.load()
         let account = Account(config)
         let backend = SupabaseBackend(url: config.url, key: config.key, token: { () async throws(BackendError) in try await account.token() })
-        return AppModel(directory: .applicationSupportDirectory.appending(path: "Workout"), backend: backend, account: account)
+        return AppModel(directory: .applicationSupportDirectory.appending(path: "Workout"), backend: backend, media: { path async throws(BackendError) in try await backend.media(path) }, account: account)
     }
 
     #if DEBUG
     /// Sample data and no server, for previews and screenshots.
     static func demo() -> AppModel {
-        AppModel(directory: .temporaryDirectory.appending(path: "Demo-\(UUID().uuidString)"), backend: DemoBackend(), account: nil)
+        AppModel(directory: .temporaryDirectory.appending(path: "Demo-\(UUID().uuidString)"), backend: DemoBackend(), media: DemoBackend.picture, account: nil)
     }
     #endif
 
@@ -63,6 +67,8 @@ final class AppModel {
     /// Clears this phone's copy first, and refuses while sets are still unsynced.
     func signOut() async throws {
         try store.clear()
+        await media.clear()
+        kept = []
         rest.stop()
         signedIn = false
         await account?.signOut()
@@ -90,9 +96,18 @@ final class AppModel {
     func keepSynced() async {
         while !Task.isCancelled {
             if store.needsSync { await store.sync() }
+            if store.status == .idle { keepPictures() }
             if store.signedOut { signedIn = false } // unsynced sets stay on the phone until the next sign-in
             try? await Task.sleep(for: .seconds(15))
         }
+    }
+
+    /// Download the pictures of your own exercises ahead of time, for gyms without signal.
+    private func keepPictures() {
+        let new = store.view?.linkedCatalogueIds.subtracting(kept) ?? []
+        guard !new.isEmpty else { return }
+        kept.formUnion(new)
+        Task { if !(await media.keepOffline(new.sorted())) { kept.subtract(new) } } // tried again after a later sync
     }
 }
 

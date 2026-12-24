@@ -70,4 +70,42 @@ actor DemoBackend: Backend {
         return s
     }
 }
+
+/// Made-up weights: a slow cut over fifteen months, from a scale, with today's logged in the app.
+final class DemoWeights: WeightSource {
+    private var all = DemoWeights.sample()
+    private var listener: AsyncThrowingStream<[WeightReading], any Error>.Continuation?
+
+    let isAvailable = true
+    func isConnected() async throws -> Bool { true }
+    func connect() async throws {}
+
+    func readings() -> AsyncThrowingStream<[WeightReading], any Error> {
+        let (stream, listener) = AsyncThrowingStream.makeStream(of: [WeightReading].self, throwing: (any Error).self)
+        self.listener = listener
+        listener.yield(all)
+        return stream
+    }
+
+    func save(kg: Double, date: Date) async throws {
+        all.append(WeightReading(date: date, kg: kg, source: "Workout", isOwn: true))
+        listener?.yield(all)
+    }
+
+    func delete(_ reading: WeightReading) async throws {
+        all.removeAll { $0.id == reading.id }
+        listener?.yield(all)
+    }
+
+    private static func sample() -> [WeightReading] {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: .now)
+        return (0..<450).filter { $0 == 0 || $0 % 5 != 2 }.map { ago in
+            let x = Double(ago)
+            let kg = 78.2 + x * 0.018 + 0.5 * sin(x / 11) + 0.45 * sin(x * 2.4) + 0.3 * sin(x * 5.1)
+            // Today's at midnight, so it is never in the future.
+            let date = calendar.date(byAdding: DateComponents(day: -ago, minute: ago == 0 ? 0 : 7 * 60 + ago % 40), to: today)!
+            return WeightReading(date: date, kg: (kg * 10).rounded() / 10, source: ago == 0 ? "Workout" : "Smart Scale", isOwn: ago == 0)
+        }
+    }
+}
 #endif

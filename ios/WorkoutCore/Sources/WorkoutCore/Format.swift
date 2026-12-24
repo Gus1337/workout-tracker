@@ -7,6 +7,9 @@ public enum Format {
         return r == r.rounded() ? String(Int(r)) : String(r)
     }
 
+    /// 78 → "78.0", 78.35 → "78.4". Body weight always shows one decimal.
+    public static func bodyKg(_ n: Double) -> String { String(format: "%.1f", (n * 10).rounded() / 10) }
+
     /// 179662.4 → "179 662", for large totals. Grouped with a thin space in every region: weights always
     /// have a decimal point, so where "." separates thousands "179.662" would read as a fraction.
     public static func total(_ value: Double) -> String {

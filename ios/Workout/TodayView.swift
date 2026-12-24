@@ -49,6 +49,7 @@ struct TodayView: View {
                 otherWorkout(v)
             }
             stats(v, now)
+            WeightCard()
         }
     }
 

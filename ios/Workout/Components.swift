@@ -10,6 +10,7 @@ enum Route: Hashable {
     case routine(id: String)
     case exercise(id: String, range: ProgressRange)
     case catalogue(id: String)
+    case weight
     case settings
 }
 
@@ -17,7 +18,7 @@ extension View {
     /// Put on the first screen of each tab.
     func routes() -> some View {
         navigationDestination(for: Route.self) { route in
-            if route == .settings { SettingsView() } else { WithData { v in
+            if route == .settings { SettingsView() } else if route == .weight { WeightHistoryView() } else { WithData { v in
                 switch route {
                 case .start(let id): WorkoutLogger(v: v, routineId: id)
                 case .workout(let id): WorkoutLogger(v: v, sessionId: id)
@@ -25,7 +26,7 @@ extension View {
                 case .routine(let id): RoutineEditor(v: v, routineId: id)
                 case .exercise(let id, let range): ExerciseProgress(v: v, exerciseId: id, range: range)
                 case .catalogue(let id): if let entry = Catalogue.shared[id] { CatalogueEntryView(v: v, entry: entry) }
-                case .settings: EmptyView()
+                case .settings, .weight: EmptyView()
                 }
             } }
         }

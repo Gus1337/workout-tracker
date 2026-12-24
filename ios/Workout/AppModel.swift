@@ -13,11 +13,13 @@ final class AppModel {
     var problem: String?
     let rest = RestTimer()
     let media: MediaStore
+    let weight: WeightLog
     private let account: Account?
     /// Entries whose pictures are on the phone, or on their way.
     private var kept: Set<String> = []
 
-    private init(directory: URL, backend: any Backend, media: @escaping MediaStore.Download, account: Account?) {
+    private init(directory: URL, backend: any Backend, media: @escaping MediaStore.Download, weight: any WeightSource, account: Account?) {
+        self.weight = WeightLog(source: weight)
         self.media = MediaStore(directory: directory.appending(path: "Media"), download: media)
         do {
             store = try Store(directory: directory, backend: backend)
@@ -36,13 +38,15 @@ final class AppModel {
         let config = Config.load()
         let account = Account(config)
         let backend = SupabaseBackend(url: config.url, key: config.key, token: { () async throws(BackendError) in try await account.token() })
-        return AppModel(directory: .applicationSupportDirectory.appending(path: "Workout"), backend: backend, media: { path async throws(BackendError) in try await backend.media(path) }, account: account)
+        return AppModel(directory: .applicationSupportDirectory.appending(path: "Workout"), backend: backend, media: { path async throws(BackendError) in try await backend.media(path) }, weight: AppleHealth(), account: account)
     }
 
     #if DEBUG
     /// Sample data and no server, for previews and screenshots.
     static func demo() -> AppModel {
-        AppModel(directory: .temporaryDirectory.appending(path: "Demo-\(UUID().uuidString)"), backend: DemoBackend(), media: DemoBackend.picture, account: nil)
+        // With -health, demo workouts next to the real Apple Health.
+        let weight: any WeightSource = ProcessInfo.processInfo.arguments.contains("-health") ? AppleHealth() : DemoWeights()
+        return AppModel(directory: .temporaryDirectory.appending(path: "Demo-\(UUID().uuidString)"), backend: DemoBackend(), media: DemoBackend.picture, weight: weight, account: nil)
     }
     #endif
 

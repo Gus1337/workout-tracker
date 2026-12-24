@@ -7,6 +7,12 @@ public enum Format {
         return r == r.rounded() ? String(Int(r)) : String(r)
     }
 
+    /// 179662.4 → "179 662", for large totals. Grouped with a thin space in every region: weights always
+    /// have a decimal point, so where "." separates thousands "179.662" would read as a fraction.
+    public static func total(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(0)).locale(Locale(identifier: "en_US"))).replacing(",", with: "\u{202F}")
+    }
+
     /// "77.5 kg × 8 · 7", or "45 × 6 · 40 × 7" when weights differ between sets.
     public static func summary(_ sets: [SetLog], unit: Bool = true) -> String {
         guard let first = sets.first else { return "" }

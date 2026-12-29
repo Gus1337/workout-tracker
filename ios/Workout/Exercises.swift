@@ -27,19 +27,20 @@ private struct ExerciseLibrary: View {
     private var name: String { query.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
-        List {
+        CardList {
             if name.isEmpty {
                 Picker("Show", selection: $scope) {
                     Text("Yours").tag(Scope.yours)
                     Text("Catalogue").tag(Scope.catalogue)
                 }
-                .pickerStyle(.segmented)
-                .listRowBackground(Color.clear).listRowInsets(.init())
+                .segmentedRow()
+                chips(scope == .yours ? v.libraryMuscles(keeping: muscle, includeArchived: showArchived) : v.muscles)
                 switch scope {
                 case .yours: yours
                 case .catalogue: catalogue
                 }
             } else {
+                chips(v.muscles)
                 results
             }
         }
@@ -55,14 +56,14 @@ private struct ExerciseLibrary: View {
         }
     }
 
+    private func chips(_ muscles: [String]) -> some View {
+        // In a header, because a row cuts them off before the edge of the screen.
+        Section {} header: { MuscleChips(muscles: muscles, selection: $muscle).textCase(nil).font(.body).listRowInsets(.init()) }
+    }
+
     private var filter: some View {
-        let isOn = muscle != nil || equipment != nil || showArchived
+        let isOn = equipment != nil || showArchived
         return Menu("Filter", systemImage: isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
-            Picker("Muscle", selection: $muscle) {
-                Text("All Muscles").tag(String?.none)
-                ForEach(v.muscles, id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            .pickerStyle(.menu)
             Picker("Catalogue Equipment", selection: $equipment) {
                 Text("All Equipment").tag(String?.none)
                 ForEach(Catalogue.shared.equipment, id: \.self) { Text($0).tag(Optional($0)) }
@@ -71,7 +72,6 @@ private struct ExerciseLibrary: View {
             Toggle("Show Archived", isOn: $showArchived)
             if isOn {
                 Button("Clear Filters", systemImage: "xmark") {
-                    muscle = nil
                     equipment = nil
                     showArchived = false
                 }
@@ -82,7 +82,10 @@ private struct ExerciseLibrary: View {
     @ViewBuilder private var yours: some View {
         let groups = v.library(muscle: muscle, includeArchived: showArchived)
         ForEach(groups) { group in
-            Section(group.muscle) { ForEach(group.exercises) { mine($0, detail: $0.secondaryMuscle.map { "+ \($0)" }) } }
+            Section {
+                CardTitle(group.muscle)
+                ForEach(group.exercises) { mine($0, detail: $0.secondaryMuscle.map { "+ \($0)" }) }
+            }
         }
         if groups.isEmpty { nothing("Add one from the catalogue, or tap + to make your own.") }
     }
@@ -92,7 +95,7 @@ private struct ExerciseLibrary: View {
         let linked = v.linkedCatalogueIds
         ForEach(knownMuscles, id: \.self) { muscle in
             let group = entries.filter { $0.primary == muscle }
-            if !group.isEmpty { Section(muscle) { ForEach(group) { entry($0, isMine: linked.contains($0.id)) } } }
+            if !group.isEmpty { Section { CardTitle(muscle); ForEach(group) { entry($0, isMine: linked.contains($0.id)) } } }
         }
         if entries.isEmpty { nothing("Try another filter.") }
     }
@@ -101,26 +104,21 @@ private struct ExerciseLibrary: View {
         let mine = v.search(name, muscle: muscle, includeArchived: showArchived)
         let entries = Catalogue.shared.search(name, muscle: muscle, equipment: equipment)
         let linked = v.linkedCatalogueIds
-        if !mine.isEmpty { Section("Yours") { ForEach(mine) { self.mine($0, detail: $0.primaryMuscle) } } }
-        if !entries.isEmpty { Section("Catalogue") { ForEach(entries) { entry($0, isMine: linked.contains($0.id)) } } }
+        if !mine.isEmpty { Section { CardTitle("Yours"); ForEach(mine) { self.mine($0, detail: $0.primaryMuscle) } } }
+        if !entries.isEmpty { Section { CardTitle("Catalogue"); ForEach(entries) { entry($0, isMine: linked.contains($0.id)) } } }
         if mine.isEmpty && entries.isEmpty { nothing("Try another search or filter, or tap + to create “\(name)”.") }
     }
 
     private func nothing(_ hint: String) -> some View {
-        ContentUnavailableView("No Exercises Found", systemImage: "magnifyingglass", description: Text(hint)).listRowBackground(Color.clear)
+        ContentUnavailableView("No Exercises Found", systemImage: "magnifyingglass", description: Text(hint)).emptyState().listRowBackground(Color.clear)
     }
 
     private func mine(_ e: Exercise, detail: String?) -> some View {
         NavigationLink(value: Route.exercise(id: e.id, range: .recent)) {
-            HStack {
-                ExerciseRow(
-                    name: e.label, detail: [detail, v.homeGym(of: e)?.name, e.archived ? "Archived" : nil].compactMap(\.self).joined(separator: " · "),
-                    catalogueId: e.catalogueId)
-                Spacer()
-                Text(v.tops(e.id, over: .allTime, at: .now).allTimeBest?.top.short ?? "–").monospacedDigit().foregroundStyle(.secondary).fixedSize()
-            }
+            ExerciseRow(
+                name: e.label, detail: [detail, v.homeGym(of: e)?.name, e.archived ? "Archived" : nil].compactMap(\.self).joined(separator: " · "),
+                catalogueId: e.catalogueId, value: v.tops(e.id, over: .allTime, at: .now).allTimeBest?.top.short ?? "–")
             .opacity(e.archived ? 0.5 : 1)
-            .accessibilityElement(children: .combine)
         }
     }
 
@@ -129,11 +127,35 @@ private struct ExerciseLibrary: View {
             HStack {
                 ExerciseRow(entry)
                 Spacer()
-                if isMine { Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityLabel("In your exercises") }
+                if isMine { Image(systemName: "checkmark").foregroundStyle(.progress).accessibilityLabel("In your exercises") }
             }
             .accessibilityElement(children: .combine)
             .accessibilityRemoveTraits(.isSelected) // the checkmark symbol adds it
         }
+    }
+}
+
+/// Muscles to filter by, in a row that scrolls sideways.
+private struct MuscleChips: View {
+    let muscles: [String]
+    @Binding var selection: String?
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                chip("All", nil)
+                ForEach(muscles, id: \.self) { chip($0, $0) }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func chip(_ title: String, _ muscle: String?) -> some View {
+        let isOn = selection == muscle
+        return Button(title) { selection = muscle }
+            .buttonStyle(CapsuleButtonStyle(color: isOn ? .cardBackground : .textPrimary, fill: isOn ? .textPrimary : .cardBackground))
+            .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -157,7 +179,7 @@ struct ExercisePicker: View {
         WithData { v in
             NavigationStack {
                 let name = query.trimmingCharacters(in: .whitespaces)
-                List {
+                CardList {
                     Section {
                         Button(name.isEmpty ? "New Exercise" : "Create “\(name)”", systemImage: "plus") { creating = Exercise(name: name) }
                     }
@@ -170,13 +192,14 @@ struct ExercisePicker: View {
                             }
                         }
                     } footer: {
-                        if name.isEmpty { Text("Search to find \(Catalogue.shared.entries.count) more in the catalogue.") }
+                        if name.isEmpty { Footnote("Search to find \(Catalogue.shared.entries.count) more in the catalogue.") }
                     }
                     if !name.isEmpty {
                         // Without the ones you have: those are listed above, or already in the workout.
                         let entries = Catalogue.shared.search(name, excluding: v.linkedCatalogueIds)
                         if !entries.isEmpty {
-                            Section("From the catalogue") {
+                            Section {
+                                CardTitle("From the catalogue")
                                 ForEach(entries) { entry in Button { add(entry) } label: { ExerciseRow(entry) } }
                             }
                         }
@@ -215,40 +238,44 @@ struct ExerciseForm: View {
     var body: some View {
         WithData { v in
             let saved = v.exercise[exercise.id]
-            Form {
+            CardList {
                 Section {
                     TextField("Name", text: $exercise.name)
                     TextField("Variant or brand, e.g. Hammer Strength", text: $exercise.variant)
                     GymPicker(v: v, gymId: exercise.gymId, noneLabel: "Any Gym", onPick: { exercise.gymId = $0 }) { name in
-                        LabeledContent("Home gym") { Text(name).foregroundStyle(Color.secondary) }.contentShape(.rect)
+                        LabeledContent("Home gym") { Text(name).foregroundStyle(Color.textSecondary) }.contentShape(.rect)
                     }
-                    .foregroundStyle(Color.primary)
+                    .foregroundStyle(Color.textPrimary)
                 } footer: {
-                    Text("A home gym lists the exercise first when you train there.")
+                    Footnote("A home gym lists the exercise first when you train there.")
                 }
-                Section("Muscles") {
+                Section {
+                    CardTitle("Muscles")
                     Picker("Primary", selection: $exercise.primaryMuscle) { ForEach(v.muscles, id: \.self) { Text($0) } }
+                        .tint(.textSecondary)
                     Picker("Secondary", selection: $exercise.secondaryMuscle) {
                         Text("None").tag(String?.none)
                         ForEach(v.muscles, id: \.self) { Text($0).tag(Optional($0)) }
                     }
+                    .tint(.textSecondary)
                 }
                 Section {
                     NavigationLink { CatalogueLinkPicker(catalogueId: $exercise.catalogueId) } label: {
-                        LabeledContent("Catalogue entry", value: exercise.catalogueId.flatMap { Catalogue.shared[$0]?.name } ?? "None")
+                        LabeledValue("Catalogue entry", exercise.catalogueId.flatMap { Catalogue.shared[$0]?.name } ?? "None")
                     }
                 } footer: {
-                    Text("Adds a picture and how-to steps. Name and muscles stay yours.")
+                    Footnote("Adds a picture and how-to steps. Name and muscles stay yours.")
                 }
-                Section("Logging") {
+                Section {
+                    CardTitle("Logging")
                     Stepper(value: $exercise.weightStep, in: 0.25...50, step: 0.25) {
-                        LabeledContent("Weight step", value: "\(Format.kg(exercise.weightStep)) kg")
+                        LabeledValue("Weight step", "\(Format.kg(exercise.weightStep)) kg")
                     }
                     let standard = v.data.settings?.restSeconds ?? 120
                     Toggle("Default rest (\(standard.asRest))", isOn: Binding(get: { exercise.restSeconds == nil }, set: { exercise.restSeconds = $0 ? nil : standard }))
                     if let rest = exercise.restSeconds {
                         Stepper(value: Binding(get: { rest }, set: { exercise.restSeconds = $0 }), in: 0...1800, step: 15) {
-                            LabeledContent("Rest", value: rest.asRest)
+                            LabeledValue("Rest", rest.asRest)
                         }
                     }
                 }
@@ -258,12 +285,13 @@ struct ExerciseForm: View {
                             Button("Restore Exercise") { setArchived(false, saved) }
                         } else {
                             Button("Archive Exercise", role: .destructive) { confirmArchive = true }
+                                .foregroundStyle(.destructive)
                                 .confirmationDialog("Archive \(saved.label)?", isPresented: $confirmArchive, titleVisibility: .visible) {
                                     Button("Archive", role: .destructive) { setArchived(true, saved) }
                                 }
                         }
                     } footer: {
-                        Text("Archived exercises are hidden from the library and pickers. Their history stays.")
+                        Footnote("Archived exercises are hidden from the library and pickers. Their history stays.")
                     }
                 }
             }

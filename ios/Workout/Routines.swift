@@ -10,13 +10,20 @@ struct RoutineList: View {
 
     var body: some View {
         let archived = v.archivedRoutines
+        let next = v.upNext(at: .now).routine?.id
         Section {
             ForEach(v.routines) { routine in
                 NavigationLink(value: Route.routine(id: routine.id)) {
-                    VStack(alignment: .leading) {
-                        Text(routine.name)
-                        Text(detail(routine)).font(.footnote).foregroundStyle(.secondary)
+                    ValueRow {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(routine.name).font(.title3.weight(.semibold)).foregroundStyle(.textPrimary)
+                            Text(detail(routine)).font(.footnote).foregroundStyle(.textSecondary)
+                        }
+                    } value: {
+                        if routine.id == next { Tag(text: "Next", color: .onAccent, fill: .accentColor) }
                     }
+                    .padding(.vertical, 4)
+                    .accessibilityElement(children: .combine)
                 }
                 .swipeActions {
                     Button("Archive") { model.perform { try $0.setArchived(true, routine) } }.tint(.red)
@@ -24,18 +31,24 @@ struct RoutineList: View {
                 }
             }
             .onMove { from, to in model.perform { try $0.moveRoutines(from: from, to: to) } }
-            Button("New Routine", systemImage: "plus") { naming = true }
+        }
+        Section {
+            // Not a Label: a list spaces its icon as if the row had a picture.
+            Button { naming = true } label: { HStack(spacing: 8) { Image(systemName: "plus").accessibilityHidden(true); Text("New Routine") } }
+                .buttonStyle(PrimaryButtonStyle())
+                .bareRow()
                 .nameAlert("New Routine", isPresented: $naming, name: "") { name in
                     open(try model.store.addRoutine(named: name))
                 }
         } footer: {
-            Text(v.routines.isEmpty ? "A routine is a workout you put together: its exercises, sets and reps." : "Tap to edit, swipe left to duplicate or archive.")
+            Footnote(v.routines.isEmpty ? "A routine is a workout you put together: its exercises, sets and reps." : "Swipe left on a routine to duplicate or archive it.")
         }
         if !archived.isEmpty {
-            Section("Archived") {
+            Section {
+                CardTitle("Archived")
                 ForEach(archived) { routine in
                     HStack {
-                        Text(routine.name).foregroundStyle(.secondary)
+                        Text(routine.name).foregroundStyle(.textSecondary)
                         Spacer()
                         Button("Restore") { model.perform { try $0.setArchived(false, routine) } }
                     }
@@ -49,15 +62,22 @@ struct RoutineList: View {
         if model.perform({ id = try $0.duplicateRoutine(routine) }), let id { open(id) }
     }
 
-    /// "5 exercises · Mon, Thu"
     private func detail(_ routine: Routine) -> String {
-        let when: String? = switch v.scheduleMode {
+        [v.exercises(of: routine.id).count.counted("exercise"), v.places(of: routine)].compactMap(\.self).joined(separator: " · ")
+    }
+}
+
+extension DataView {
+    /// Where a routine is in the schedule: "Mon, Thu" or "numbers 1 and 3 in rotation". nil when it isn't.
+    fileprivate func places(of routine: Routine) -> String? {
+        switch scheduleMode {
         case .week:
-            v.weekPlan.filter { $0.value.id == routine.id }.keys.sorted().map { Weekday.short($0) }.joined(separator: ", ")
+            let days = weekPlan.filter { $0.value.id == routine.id }.keys.sorted().map { Weekday.short($0) }
+            return days.isEmpty ? nil : days.joined(separator: ", ")
         case .rotation:
-            v.scheduledRoutines.contains { $0.id == routine.id } ? "in rotation" : nil
+            let numbers = rotationNumbers(of: routine.id).map(String.init)
+            return numbers.isEmpty ? nil : "\(numbers.count == 1 ? "number" : "numbers") \(numbers.formatted(.list(type: .and))) in rotation"
         }
-        return [v.exercises(of: routine.id).count.counted("exercise"), when].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
     }
 }
 
@@ -78,25 +98,31 @@ struct RoutineEditor: View {
     @State private var adding = false
     @State private var renaming = false
     @State private var confirmArchive = false
+    @State private var editMode = EditMode.inactive
 
     var body: some View {
         if let routine = v.routine[routineId] {
             content(routine)
         } else {
-            ContentUnavailableView("Routine Not Found", systemImage: "questionmark.circle")
+            ContentUnavailableView("Routine Not Found", systemImage: "questionmark.circle").emptyState()
         }
     }
 
     private func content(_ routine: Routine) -> some View {
         let items = v.exercises(of: routineId)
-        return List {
+        let sets = items.reduce(0) { $0 + $1.targetSets }
+        return CardList {
             Section {
                 ForEach(items) { item in
                     Button { editing = item } label: {
-                        ExerciseRow(
-                            name: v.exercise[item.exerciseId]?.label ?? "?",
-                            detail: "\(item.targetSets.counted("set")) · \(item.repMin)–\(item.repMax) reps · \(v.exercise[item.exerciseId]?.primaryMuscle ?? "")",
-                            catalogueId: v.exercise[item.exerciseId]?.catalogueId)
+                        let exercise = v.exercise[item.exerciseId]
+                        HStack(spacing: 12) {
+                            ExerciseRow(
+                                name: exercise?.label ?? "?", detail: exercise?.primaryMuscle ?? "", catalogueId: exercise?.catalogueId,
+                                value: item.targetSets.counted("set"), valueDetail: "\(item.repMin)–\(item.repMax) reps")
+                            Chevron()
+                        }
+                        .contentShape(.rect)
                     }
                 }
                 .onMove { from, to in model.perform { try $0.moveExercises(from: from, to: to, inRoutine: routineId) } }
@@ -104,20 +130,27 @@ struct RoutineEditor: View {
                     if let i = offsets.first { model.perform { try $0.removeFromRoutine(items[i]) } }
                 }
                 Button("Add Exercise", systemImage: "plus") { adding = true }
+            } header: {
+                Text([items.count.counted("exercise"), sets.counted("set"), v.places(of: routine)].compactMap(\.self).joined(separator: " · "))
+                    .font(.subheadline).foregroundStyle(.textSecondary).textCase(nil)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0)) // under the title
             } footer: {
-                Text(items.isEmpty ? "Add the exercises you want to do, in order." : "Tap to set sets and reps, swipe left to remove. Workouts you already logged don't change.")
+                Footnote(items.isEmpty ? "Add the exercises you want to do, in order." : "Tap to change sets and reps, swipe left to remove. Logged workouts don't change.")
             }
         }
         .navigationTitle(routine.name)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if items.count > 1 { EditButton() }
-                Menu("More", systemImage: "ellipsis.circle") {
+                if editMode.isEditing {
+                    Button("Done") { withAnimation { editMode = .inactive } }
+                } else { Menu("More", systemImage: "ellipsis.circle") {
+                    if !items.isEmpty { Button("Edit", systemImage: "list.bullet") { withAnimation { editMode = .active } } }
                     Button("Rename", systemImage: "pencil") { renaming = true }
                     Button("Archive", systemImage: "archivebox", role: .destructive) { confirmArchive = true }
-                }
+                } }
             }
         }
+        .environment(\.editMode, $editMode)
         .sheet(item: $editing) { TargetForm(item: $0) }
         .sheet(isPresented: $adding) {
             ExercisePicker(gymId: v.lastGymId, used: Set(items.map(\.exerciseId))) { id in model.perform { try $0.addExercise(id, toRoutine: routineId) } }
@@ -147,20 +180,21 @@ private struct TargetForm: View {
     var body: some View {
         WithData { v in
             NavigationStack {
-                Form {
+                CardList {
                     Section {
-                        Stepper(value: $item.targetSets, in: 1...10) { LabeledContent("Sets", value: "\(item.targetSets)") }
-                        Stepper(value: $item.repMin, in: 1...100) { LabeledContent("Min reps", value: "\(item.repMin)") }
+                        if let exercise = v.exercise[item.exerciseId] { CardTitle(exercise.label) } // the bar would cut a long name off
+                        Stepper(value: $item.targetSets, in: 1...10) { LabeledValue("Sets", "\(item.targetSets)") }
+                        Stepper(value: $item.repMin, in: 1...100) { LabeledValue("Min reps", "\(item.repMin)") }
                             .onChange(of: item.repMin) { item.repMax = max(item.repMin, item.repMax) }
-                        Stepper(value: $item.repMax, in: item.repMin...100) { LabeledContent("Max reps", value: "\(item.repMax)") }
+                        Stepper(value: $item.repMax, in: item.repMin...100) { LabeledValue("Max reps", "\(item.repMax)") }
                     }
                     if let exercise = v.exercise[item.exerciseId] {
                         Section {
                             NavigationLink("Edit Exercise") { ExerciseForm(exercise: exercise) }
-                        } footer: { Text("Name, muscles, weight step and rest time.") }
+                        } footer: { Footnote("Name, muscles, weight step and rest time.") }
                     }
                 }
-                .navigationTitle(v.exercise[item.exerciseId]?.label ?? "Exercise")
+                .navigationTitle("Exercise")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

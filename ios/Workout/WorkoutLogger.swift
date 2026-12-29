@@ -15,6 +15,8 @@ struct WorkoutLogger: View {
     @State private var draft: Store.SessionDraft
     @State private var picking = false
     @State private var editing = false
+    @State private var dating = false
+    @State private var addingGym = false
     @State private var confirmEmpty = false
     @State private var discardAfterEditing = false
     @FocusState private var focus: SetField?
@@ -45,7 +47,7 @@ struct WorkoutLogger: View {
 
     var body: some View {
         if let sessionId, v.session[sessionId] == nil {
-            ContentUnavailableView("Workout Not Found", systemImage: "questionmark.circle")
+            ContentUnavailableView("Workout Not Found", systemImage: "questionmark.circle").emptyState()
         } else {
             content(sessionId.flatMap { v.session[$0] })
         }
@@ -54,52 +56,51 @@ struct WorkoutLogger: View {
     private func content(_ session: Session?) -> some View {
         let entries = Self.entries(v, routineId, sessionId)
         let i = entries.firstIndex { $0.exerciseId == current } ?? (routineId == nil ? entries.indices.last : entries.indices.first)
+        let rows = i.map { rows(entries[$0]) } ?? []
+        let isComplete = rows.current(picked: i.flatMap { state.picked[entries[$0].exerciseId] }) == nil // moving on is then the thing to do
         return LogScreen(focus: $focus) {
-            SessionMeta(
-                v: v, startedAt: session == nil ? draft.startedAt : session.flatMap { v.date[$0.id] },
-                gymId: session == nil ? draft.gymId : session?.gymId
-            ) { date in
-                if let session { model.perform { try $0.setDate(date, ofSession: session.id) } } else { draft.startedAt = Timestamp.moved(.now, toDayOf: date) }
-            } onGym: { gymId in
-                if let session { model.perform { try $0.setGym(gymId, ofSession: session.id) } } else { draft.gymId = gymId }
-            }
             SyncBadge()
             if let i, let exercise = v.exercise[entries[i].exerciseId] {
-                HStack(spacing: 10) {
-                    ExerciseBars(bars: entries.map(bar), current: exercise.id, onPick: go)
-                    if session != nil {
-                        Button("Add exercise", systemImage: "plus.circle.fill") { picking = true }
-                        Button("Edit exercises", systemImage: "list.bullet.circle.fill") { editing = true }
-                    }
-                }
-                .labelStyle(.iconOnly).font(.title2)
-                log(entries[i], exercise)
+                ExerciseBars(bars: entries.map(bar), current: exercise.id, onPick: go)
+                log(entries[i], exercise, rows)
             } else if session == nil {
-                ContentUnavailableView("No Exercises", systemImage: "list.bullet", description: Text("Add some to this routine under Plan.")).padding(.top, 40)
+                ContentUnavailableView("No Exercises", systemImage: "list.bullet", description: Text("Add some to this routine under Plan.")).emptyState().padding(.top, 40)
             } else {
-                ContentUnavailableView("No Exercises Yet", systemImage: "dumbbell", description: Text("Add the first one to start logging.")).padding(.top, 40)
+                ContentUnavailableView("No Exercises Yet", systemImage: "dumbbell", description: Text("Add the first one to start logging.")).emptyState().padding(.top, 40)
             }
         } footer: {
             if let i, entries.count > 1 { PreviousButton { go(to: entries[i - 1].exerciseId) }.disabled(i == 0) }
             if let i, i + 1 < entries.count {
-                Button("Next · \(v.exercise[entries[i + 1].exerciseId]?.label ?? "")") { go(to: entries[i + 1].exerciseId) }.buttonStyle(PrimaryButtonStyle())
+                Button("Next: \(v.exercise[entries[i + 1].exerciseId]?.label ?? "")") { go(to: entries[i + 1].exerciseId) }.actionButton(isPrimary: isComplete)
             } else if routineId == nil {
-                Button("Add Exercise", systemImage: "plus") { picking = true }.buttonStyle(PrimaryButtonStyle())
+                Button("Add Exercise", systemImage: "plus") { picking = true }.actionButton(isPrimary: isComplete)
             } else {
-                Button(session?.finishedAt == nil ? "Finish Workout" : "Done", action: finish).buttonStyle(PrimaryButtonStyle())
+                Button(session?.finishedAt == nil ? "Finish Workout" : "Done", action: finish).actionButton(isPrimary: isComplete)
             }
         }
         .navigationTitle(session.map(v.name(of:)) ?? routineId.flatMap { v.routine[$0]?.name } ?? "Workout")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if routineId == nil {
-                    Button(session?.finishedAt == nil ? "Finish" : "Done", action: finish)
-                } else if let i {
-                    Text("\(i + 1)/\(entries.count)").monospacedDigit().foregroundStyle(.secondary).accessibilityLabel("Exercise \(i + 1) of \(entries.count)")
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if routineId != nil, let i {
+                    Text("\(i + 1)/\(entries.count)").monospacedDigit().foregroundStyle(.textSecondary).fixedSize()
+                        .accessibilityLabel("Exercise \(i + 1) of \(entries.count)")
                 }
+                options(session)
+                if routineId == nil { Button(session?.finishedAt == nil ? "Finish" : "Done", action: finish) }
             }
         }
         .task { if entries.isEmpty, session != nil { picking = true } }
+        .gymNameAlert(isPresented: $addingGym, gym: nil) { setGym($0.id, session) }
+        .sheet(isPresented: $dating) {
+            WorkoutDateSheet(date: date(of: session)) { date in
+                guard let session else {
+                    draft.startedAt = Timestamp.moved(.now, toDayOf: date)
+                    return
+                }
+                try model.store.setDate(date, ofSession: session.id)
+                model.syncNow()
+            }
+        }
         .sheet(isPresented: $picking) {
             ExercisePicker(gymId: session?.gymId, used: Set(entries.map(\.exerciseId))) { id in
                 if let session, model.perform({ try $0.addExercise(id, toSession: session.id) }) { go(to: id) }
@@ -118,15 +119,41 @@ struct WorkoutLogger: View {
         }
     }
 
-    @ViewBuilder private func log(_ entry: WorkoutEntry, _ exercise: Exercise) -> some View {
-        let last = v.lastSets(exercise.id, excluding: sessionId)
-        ExerciseHeader(exercise: exercise, detail: detail(entry, exercise), last: last)
-        SetTable(
-            v: v, exercise: exercise, logged: v.sets(in: sessionId, exercise: exercise.id), last: last,
-            baseRows: entry.targetSets ?? max(1, last.count),
-            fallback: entry.targetSets == nil ? SetValue() : SetValue(weightKg: 0, reps: entry.repMin),
-            state: $state, focus: $focus
-        ) { store, number, kg, reps in
+    /// Date, gym and exercises of the workout.
+    private func options(_ session: Session?) -> some View {
+        let gymId = session == nil ? draft.gymId : session?.gymId
+        return Menu("Workout options", systemImage: "ellipsis.circle") {
+            Button("Date: \(date(of: session).short)", systemImage: "calendar") { dating = true }
+            Menu("Gym: \(gymId.flatMap { v.gym[$0]?.name } ?? "None")", systemImage: "mappin.and.ellipse") {
+                GymOptions(v: v, gymId: gymId) { setGym($0, session) } onNew: { addingGym = true }
+            }
+            if session != nil {
+                Divider()
+                Button("Add Exercise", systemImage: "plus") { picking = true }
+                Button("Edit Exercises", systemImage: "list.bullet") { editing = true }
+            }
+        }
+        .menuOrder(.fixed)
+    }
+
+    private func date(of session: Session?) -> Date { (session == nil ? draft.startedAt : session.flatMap { v.date[$0.id] }) ?? .now }
+
+    private func setGym(_ gymId: String?, _ session: Session?) {
+        if let session { model.perform { try $0.setGym(gymId, ofSession: session.id) } } else { draft.gymId = gymId }
+    }
+
+    private func rows(_ entry: WorkoutEntry) -> [SetRow] {
+        let id = entry.exerciseId
+        let last = v.lastSets(id, excluding: sessionId)
+        return SetRow.rows(
+            count: (entry.targetSets ?? max(1, last.count)) + (state.extraRows[id] ?? 0), drafts: state.drafts[id] ?? [:],
+            logged: v.sets(in: sessionId, exercise: id), last: last,
+            fallback: entry.targetSets == nil ? SetValue() : SetValue(weightKg: 0, reps: entry.repMin))
+    }
+
+    @ViewBuilder private func log(_ entry: WorkoutEntry, _ exercise: Exercise, _ rows: [SetRow]) -> some View {
+        ExerciseHeader(exercise: exercise, detail: detail(entry, exercise))
+        SetList(v: v, exercise: exercise, rows: rows, hasTarget: entry.targetSets != nil, state: $state, focus: $focus) { store, number, kg, reps in
             guard let id = try sessionId ?? routineId.map({ try store.startRoutine($0, draft: draft) }) else { return }
             sessionId = id
             try store.logSet(sessionId: id, exerciseId: exercise.id, setNumber: number, weightKg: kg, reps: reps)
@@ -134,10 +161,10 @@ struct WorkoutLogger: View {
     }
 
     private func detail(_ entry: WorkoutEntry, _ exercise: Exercise) -> String {
-        guard let sets = entry.targetSets, let low = entry.repMin, let high = entry.repMax else {
+        guard let low = entry.repMin, let high = entry.repMax else {
             return [exercise.primaryMuscle, v.homeGym(of: exercise)?.name].compactMap(\.self).joined(separator: " · ")
         }
-        return "\(exercise.primaryMuscle) · \(sets.counted("set")) · \(low)–\(high) reps"
+        return "\(exercise.primaryMuscle) · \(low)–\(high) reps"
     }
 
     private func bar(_ entry: WorkoutEntry) -> (id: String, name: String, fill: ExerciseBars.Fill) {
@@ -182,11 +209,11 @@ private struct SessionExerciseList: View {
         WithData { v in
             let total = v.sets(in: sessionId).count
             NavigationStack {
-                List {
+                CardList {
                     Section {
                         ForEach(v.entries(of: sessionId), id: \.exerciseId) { entry in
                             LabeledContent(v.exercise[entry.exerciseId]?.label ?? "?") {
-                                Text("^[\(v.sets(in: sessionId, exercise: entry.exerciseId).count) set](inflect: true)")
+                                Text("^[\(v.sets(in: sessionId, exercise: entry.exerciseId).count) set](inflect: true)").foregroundStyle(.textSecondary)
                             }
                         }
                         .onMove { from, to in model.perform { try $0.moveExercises(from: from, to: to, inSession: sessionId) } }
@@ -199,6 +226,7 @@ private struct SessionExerciseList: View {
                     }
                     Section {
                         Button("Discard Workout", role: .destructive) { confirmDiscard = true }
+                            .foregroundStyle(.destructive)
                             .confirmationDialog(
                                 total > 0 ? "Discard this workout and its ^[\(total) logged set](inflect: true)?" : "Discard this workout?",
                                 isPresented: $confirmDiscard, titleVisibility: .visible

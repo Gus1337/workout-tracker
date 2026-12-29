@@ -34,7 +34,8 @@ actor DemoBackend: Backend {
         var s = Snapshot()
         let names = [("Bench press", "Chest"), ("Chest-supported row", "Back"), ("Lateral raise", "Shoulders"), ("Squat", "Quads"), ("Leg curl", "Hamstrings")]
         let entries = ["Bench press": "0025", "Lateral raise": "0178", "Squat": "0043", "Leg curl": "0599"]
-        s.exercises = names.map { Exercise(id: $0.0, name: $0.0, variant: $0.0 == "Lateral raise" ? "Cable" : "", primaryMuscle: $0.1, catalogueId: entries[$0.0]) }
+        let long = ["Leg curl": "Seated Pin-Loaded Machine Hamstring Curl"] // to see names wrap
+        s.exercises = names.map { Exercise(id: $0.0, name: long[$0.0] ?? $0.0, variant: $0.0 == "Lateral raise" ? "Cable" : "", primaryMuscle: $0.1, catalogueId: entries[$0.0]) }
         s.gyms = [Gym(id: "g1", name: "City Gym"), Gym(id: "g2", name: "Home")]
         s.routines = ["Upper A", "Lower A", "Upper B", "Lower B"].enumerated().map { Routine(id: "r\($0)", name: $1, position: $0 + 1) }
         for routine in s.routines {

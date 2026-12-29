@@ -11,13 +11,27 @@ public struct SetValue: Hashable, Sendable {
     init(_ s: SetLog) { self.init(weightKg: s.weightKg, reps: s.reps) }
 }
 
-/// One row of the logging table.
+/// How a set compares with an earlier one: by weight, or by reps when the weight is the same.
+public enum SetChange: Equatable, Sendable {
+    case weight(Double), reps(Int)
+
+    public var isGain: Bool {
+        switch self {
+        case .weight(let kg): kg > 0
+        case .reps(let n): n > 0
+        }
+    }
+}
+
+/// One set of the exercise being logged.
 public struct SetRow: Equatable, Identifiable, Sendable {
     public let number: Int
     public let value: SetValue
     public let saved: SetLog?
-    /// The saved set is better than the matching one last time.
-    public let beatsLast: Bool
+    /// The same set last time. nil when there were fewer sets.
+    public let last: SetLog?
+    /// How much the saved set improved on last time (on its last set, when there were fewer).
+    public let gain: SetChange?
 
     public var id: Int { number }
     /// Saved, with no unsaved edit on top.
@@ -32,8 +46,15 @@ public struct SetRow: Equatable, Identifiable, Sendable {
             let saved = logged.first { $0.setNumber == number }
             let previous = number <= last.count ? last[number - 1] : last.last
             let value = drafts[number] ?? (saved ?? previous).map(SetValue.init) ?? rows.last?.value ?? fallback
-            rows.append(SetRow(number: number, value: value, saved: saved, beatsLast: saved?.beats(previous) ?? false))
+            let change = saved?.change(from: previous)
+            rows.append(SetRow(
+                number: number, value: value, saved: saved, last: number <= last.count ? previous : nil, gain: change?.isGain == true ? change : nil))
         }
         return rows
     }
+}
+
+extension [SetRow] {
+    /// The set to log now: the one picked by hand, else the first that isn't done. nil when all are.
+    public func current(picked: Int? = nil) -> SetRow? { first { $0.number == picked } ?? first { !$0.isDone } }
 }

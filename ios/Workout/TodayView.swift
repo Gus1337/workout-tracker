@@ -16,7 +16,7 @@ struct TodayView: View {
                 .refreshable { await model.store.sync(pull: true) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
+            .background(.screenBackground)
             .navigationTitle("Today")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -38,17 +38,16 @@ struct TodayView: View {
         let now = Date.now
         let open = v.openWorkout(at: now)
         let upNext = v.upNext(at: now)
-        return VStack(alignment: .leading, spacing: 16) {
+        return VStack(alignment: .leading, spacing: 12) {
             SyncBadge()
             if let open { ResumeCard(v: v, session: open) { discarding = open } }
-            WeekStrip(days: v.days(inWeekOf: now), next: open == nil ? upNext : nil)
+            WeekCard(days: v.days(inWeekOf: now), progress: v.progress(inWeekOf: now))
             // While a routine's workout is open, what comes after it can wait.
-            if open?.isFreestyle ?? true { UpNextCard(v: v, upNext: upNext, openPlan: openPlan) }
-            if open == nil {
-                missed(v, now)
-                otherWorkout(v)
+            if open?.isFreestyle ?? true {
+                UpNextCard(v: v, upNext: upNext, openPlan: openPlan) { if open == nil { otherWorkout(v) } }
             }
-            stats(v, now)
+            if open == nil { missed(v, now) }
+            topMover(v, now)
             WeightCard()
         }
     }
@@ -58,15 +57,15 @@ struct TodayView: View {
         let days = v.days(inWeekOf: now).filter(\.isMissed)
         if !days.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Missed this week").foregroundStyle(.secondary)
+                Text("Missed this week").foregroundStyle(.textSecondary)
                 ForEach(days) { day in
                     if let routine = day.routine {
                         NavigationLink(value: Route.start(routineId: routine.id)) {
                             HStack {
-                                Text(routine.name)
+                                Text(routine.name).fontWeight(.medium).foregroundStyle(.textPrimary)
                                 Spacer()
-                                Text(day.date.formatted(.dateTime.weekday(.wide))).foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                                Text(day.date.formatted(.dateTime.weekday(.wide))).foregroundStyle(.textSecondary)
+                                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.textSecondary)
                             }
                             .frame(minHeight: 44).contentShape(.rect)
                         }
@@ -79,24 +78,34 @@ struct TodayView: View {
     }
 
     private func otherWorkout(_ v: DataView) -> some View {
-        Menu("Other Workout") {
+        Menu("Other") {
             ForEach(v.routines) { routine in Button(routine.name) { path.append(.start(routineId: routine.id)) } }
             Divider()
             Button("Freestyle", systemImage: "plus", action: startFreestyle)
         }
         .menuOrder(.fixed)
-        .buttonStyle(SecondaryButtonStyle())
+        .buttonStyle(SecondaryButtonStyle(fill: .control))
+        .accessibilityLabel("Other Workout")
     }
 
-    private func stats(_ v: DataView, _ now: Date) -> some View {
-        let progress = v.progress(inWeekOf: now)
-        let sets = v.trained(inWeekOf: now).reduce(0) { $0 + v.sets(in: $1.id).count }
-        let count = progress.planned == 0 ? "\(progress.done + progress.extra)" : "\(progress.done)/\(progress.planned)"
-        return HStack(spacing: 12) {
-            Stat(value: count, label: "workouts this week" + (progress.planned > 0 && progress.extra > 0 ? ", +\(progress.extra) extra" : ""))
-            Stat(value: "\(sets)", label: "sets logged")
+    /// The lift that gained the most so far.
+    @ViewBuilder private func topMover(_ v: DataView, _ now: Date) -> some View {
+        if let mover = v.topMover(v.statsExercises(over: .allTime, at: now), over: .allTime, at: now) {
+            NavigationLink(value: Route.exercise(id: mover.exercise.id, range: .allTime)) {
+                ValueRow {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Top mover, all-time").font(.subheadline).foregroundStyle(.textSecondary)
+                        Text(mover.exercise.label).fontWeight(.semibold).foregroundStyle(.textPrimary)
+                    }
+                    .multilineTextAlignment(.leading)
+                } value: {
+                    ProgressTag(change: .weight(mover.delta))
+                }
+                .card()
+                .accessibilityElement(children: .combine)
+            }
+            .buttonStyle(.plain)
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func startFreestyle() {
@@ -114,118 +123,160 @@ private struct ResumeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("In progress").foregroundStyle(.secondary)
-                Text(v.name(of: session)).font(.title.bold())
+                Text("In progress").foregroundStyle(.textSecondary)
+                Text(v.name(of: session)).font(.title.bold()).foregroundStyle(.textPrimary)
                 Text([v.date[session.id]?.short, session.gymId.flatMap { v.gym[$0]?.name }, v.sets(in: session.id).count.counted("set") + " logged"]
-                    .compactMap(\.self).joined(separator: " · ")).foregroundStyle(.secondary)
+                    .compactMap(\.self).joined(separator: " · ")).foregroundStyle(.textSecondary)
             }
             NavigationLink("Resume", value: Route.workout(sessionId: session.id)).buttonStyle(PrimaryButtonStyle())
-            Button("Discard", role: .destructive, action: onDiscard).frame(maxWidth: .infinity, minHeight: 32)
+            Button("Discard", role: .destructive, action: onDiscard).foregroundStyle(.destructive).frame(maxWidth: .infinity, minHeight: 44)
         }
         .card()
     }
 }
 
-/// Monday to Sunday: what was trained, what is planned and what was missed.
-private struct WeekStrip: View {
+/// How many workouts this week, and Monday to Sunday: what was trained, what is planned and what was missed.
+private struct WeekCard: View {
     let days: [ScheduledDay]
-    let next: UpNext?
+    let progress: WeekProgress
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(Array(days.enumerated()), id: \.element.id) { i, day in
-                let done = day.doneBy != nil || day.trained
-                VStack(spacing: 6) {
-                    Text(Weekday.letter(i + 1)).font(.footnote.weight(day.isToday ? .bold : .regular)).foregroundStyle(day.isToday ? .primary : .secondary)
-                    ZStack {
-                        if done {
-                            Circle().fill(.tint)
-                            Image(systemName: "checkmark").font(.footnote.bold()).foregroundStyle(Color(.systemBackground))
-                        } else if day.isMissed {
-                            Circle().strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [3]))
-                        } else if day.routine != nil || (day.isToday && isTraining) {
-                            Circle().strokeBorder(day.isToday ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary), lineWidth: day.isToday ? 2 : 1)
-                        } else {
-                            Circle().fill(.quaternary).frame(width: 6, height: 6)
-                        }
-                    }
-                    .frame(width: 30, height: 30)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Weekday.full(i + 1))
-                .accessibilityValue([day.isToday ? "today" : nil, day.routine?.name, done ? "done" : day.isMissed ? "missed" : day.routine == nil ? "nothing planned" : "planned"]
-                    .compactMap(\.self).joined(separator: ", "))
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits {
+                HStack { count; Spacer(); caption }
+                VStack(alignment: .leading) { count; caption }
             }
+            HStack(spacing: 0) {
+                ForEach(Array(days.enumerated()), id: \.element.id) { i, day in self.day(day, weekday: i + 1) }
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge) // seven columns have no room for more
         }
+        .card()
     }
 
-    private var isTraining: Bool { if case .train = next { true } else { false } }
+    private var count: some View {
+        let total = progress.done + progress.extra
+        let text = progress.planned == 0 ? total.counted("workout")
+            : "\(progress.done) of \(progress.planned.counted("workout"))" + (progress.extra > 0 ? ", +\(progress.extra) extra" : "")
+        return Text(text).fontWeight(.semibold).foregroundStyle(.textPrimary)
+    }
+
+    private var caption: some View { Text("This week").foregroundStyle(.textSecondary) }
+
+    private func day(_ day: ScheduledDay, weekday: Int) -> some View {
+        let done = day.doneBy != nil || day.trained
+        return VStack(spacing: 6) {
+            Text(Weekday.letter(weekday)).font(.footnote.weight(day.isToday ? .bold : .regular)).foregroundStyle(day.isToday ? Color.accentColor : .textSecondary)
+            Text("\(Calendar.trainingWeek.component(.day, from: day.date))")
+                .font(.callout.weight(day.isToday || done ? .semibold : .regular).monospacedDigit())
+                .foregroundStyle(day.isToday ? .onAccent : done ? .progress : .textSecondary)
+                .frame(width: 34, height: 34)
+                .background {
+                    if day.isToday {
+                        Circle().fill(.tint)
+                    } else if done {
+                        Circle().fill(.progressSoft)
+                    } else if day.isMissed {
+                        Circle().strokeBorder(.textSecondary, style: StrokeStyle(lineWidth: 1, dash: [3]))
+                    } else if day.routine != nil {
+                        Circle().strokeBorder(.track, lineWidth: 1.5)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if done {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption.bold())
+                            .symbolRenderingMode(.palette).foregroundStyle(.cardBackground, .progress)
+                            .background(.cardBackground, in: .circle)
+                            .offset(x: 4, y: 3)
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(day.date.formatted(.dateTime.weekday(.wide).day().month()))
+        .accessibilityValue([day.isToday ? "today" : nil, day.routine?.name, done ? "done" : day.isMissed ? "missed" : day.routine == nil ? "nothing planned" : "planned"]
+            .compactMap(\.self).joined(separator: ", "))
+    }
 }
 
 /// What the schedule says about today.
-private struct UpNextCard: View {
+private struct UpNextCard<Other: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let v: DataView
     let upNext: UpNext
     let openPlan: () -> Void
+    /// Starts something else than what is up next.
+    @ViewBuilder let other: Other
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             switch upNext {
             case .train(let routine): workout(routine)
-            case .rest(let then): message("Today", "Rest day", then)
-            case .trained(let then): message("Today", "Done for today", then)
+            case .rest(let then):
+                message("Today", "Rest day", then)
+                other
+            case .trained(let then):
+                message("Today", "Done for today", then)
+                other
             case .nothing:
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Nothing scheduled").font(.title2.bold())
+                    Text("Nothing scheduled").font(.title2.bold()).foregroundStyle(.textPrimary)
                     Text(v.routines.isEmpty ? "Make your first routine under Plan, or start a freestyle workout." : "Choose which routine to do when, under Plan.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.textSecondary)
                 }
-                Button("Open Plan", action: openPlan).buttonStyle(PrimaryButtonStyle())
+                actions { Button("Open Plan", action: openPlan) }
             }
         }
         .card()
     }
 
     @ViewBuilder private func workout(_ routine: Routine) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(v.scheduleMode == .week ? "Today" : "Up next").foregroundStyle(.secondary)
-            Text(routine.name).font(.title.bold())
+        let items = v.exercises(of: routine.id).map { (id: $0.id, name: v.exercise[$0.exerciseId]?.label ?? "?", top: v.lastSets($0.exerciseId).top) }
+        ValueRow(alignment: .lastTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(v.scheduleMode == .week ? "Today" : "Up next").foregroundStyle(.textSecondary)
+                Text(routine.name).font(.title.bold()).foregroundStyle(.textPrimary)
+            }
+        } value: {
+            if items.contains(where: { $0.top != nil }) {
+                Text("Last time").font(.subheadline).foregroundStyle(.textSecondary).accessibilityHidden(true)
+            }
         }
-        ForEach(v.exercises(of: routine.id)) { item in
-            HStack(alignment: .firstTextBaseline) {
-                Text(v.exercise[item.exerciseId]?.label ?? "?").lineLimit(1)
-                Spacer(minLength: 16)
-                Text(v.lastSets(item.exerciseId).top?.short ?? "new").monospacedDigit().foregroundStyle(.secondary).fixedSize()
+        ForEach(items, id: \.id) { item in
+            ValueRow {
+                Text(item.name).fontWeight(.medium).foregroundStyle(.textPrimary).fixedSize(horizontal: false, vertical: true)
+            } value: {
+                if let top = item.top {
+                    Text(top.short).fontWeight(.medium).monospacedDigit().foregroundStyle(.textPrimary).fixedSize()
+                        .accessibilityLabel("last time \(top.short)")
+                } else {
+                    Tag(text: "New", color: .onAccentSoft, fill: .accentSoft)
+                }
             }
             .accessibilityElement(children: .combine)
         }
-        NavigationLink("Start Workout", value: Route.start(routineId: routine.id)).buttonStyle(PrimaryButtonStyle())
+        actions { NavigationLink("Start Workout", value: Route.start(routineId: routine.id)) }
+    }
+
+    /// The main button with "Other" next to it, or below it when the text is large.
+    private func actions(@ViewBuilder main: () -> some View) -> some View {
+        let isLarge = typeSize.isAccessibilitySize
+        let layout = isLarge ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            main().buttonStyle(PrimaryButtonStyle())
+            other.fixedSize(horizontal: !isLarge, vertical: false)
+        }
     }
 
     private func message(_ caption: String, _ title: String, _ then: UpNext.Workout?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(caption).foregroundStyle(.secondary)
-            Text(title).font(.title.bold())
+            Text(caption).foregroundStyle(.textSecondary)
+            Text(title).font(.title.bold()).foregroundStyle(.textPrimary)
             if let then {
-                Text("Next: \(then.routine.name)" + (then.date.map { " on \($0.formatted(.dateTime.weekday(.wide)))" } ?? "")).foregroundStyle(.secondary)
+                Text("Next: \(then.routine.name)" + (then.date.map { " on \($0.formatted(.dateTime.weekday(.wide)))" } ?? "")).foregroundStyle(.textSecondary)
             }
         }
-    }
-}
-
-private struct Stat: View {
-    let value: String
-    let label: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title.weight(.semibold).monospacedDigit())
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .card()
-        .accessibilityElement(children: .combine)
     }
 }
 

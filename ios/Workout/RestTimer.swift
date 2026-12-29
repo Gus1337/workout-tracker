@@ -54,22 +54,27 @@ struct RestTimerView: View {
         if let interval = rest.interval {
             VStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(done ? "Rest done" : "Rest").font(.footnote).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Group {
                             if done { Text("Go") } else { Text(timerInterval: interval, countsDown: true) }
                         }
-                        .font(.title.weight(.semibold).monospacedDigit())
+                        .font(.title.bold().monospacedDigit()).foregroundStyle(.textPrimary)
+                        Text(done ? "rest done" : "rest").font(.subheadline).foregroundStyle(.textSecondary)
                     }
-                    Spacer()
-                    if !done {
-                        Button("−15") { rest.adjust(by: -15) }.accessibilityLabel("15 seconds less")
-                        Button("+15") { rest.adjust(by: 15) }.accessibilityLabel("15 seconds more")
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        if !done {
+                            Button { rest.adjust(by: -15) } label: { Text("−15").padding(.horizontal, 10) }.accessibilityLabel("15 seconds less")
+                            Button { rest.adjust(by: 15) } label: { Text("+15").padding(.horizontal, 10) }.accessibilityLabel("15 seconds more")
+                        }
+                        Button { rest.stop() } label: { Text(done ? "Close" : "Skip").padding(.horizontal, 14) }
                     }
-                    Button(done ? "Close" : "Skip") { rest.stop() }
+                    .font(.subheadline)
+                    .buttonStyle(ControlButtonStyle())
+                    .fixedSize()
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
                 ProgressView(timerInterval: interval, countsDown: false, label: {}, currentValueLabel: {})
             }
             .sensoryFeedback(.success, trigger: done) { _, now in now }

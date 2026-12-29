@@ -24,6 +24,9 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
 - Screens read a `DataView` (via `WithData`) and write with `AppModel.perform { try $0.… }`, which saves, reports errors and syncs. Never call Supabase from a screen, so it works offline.
 - Body weight lives only in Apple Health: never in the store, the outbox or Supabase. The app can delete only weights it added, and can't tell a refused read permission from having no weights.
 - Inside a sheet, show errors locally: the app-wide alert can't open over it.
+- Use the named colours in `Assets.xcassets`, e.g. `.textSecondary`, not `.secondary`. Blue means "you can act on this"; green means "done" or "improved", always with an arrow or check.
+- Build lists from the shared pieces in `Components.swift`: `CardList` with a `CardTitle` per card, `ValueRow` for text with a value (it stacks at large text sizes), `Footnote`, and `.segmentedRow()` for a segmented picker.
+- Exercise names wrap, never truncate. Don't put one in a navigation bar, which has room for one line only.
 - Rules a screen needs (set prefill, picker order) go in `WorkoutCore` with tests, not in the view.
 - Derive state (next, missed, the round in progress, the week of a workout) in `DataView`; don't store it. Weeks start on Monday: use `DataView.calendar`, not `Calendar.current`.
 - Only `settings.rotationSince` anchors the rotation. Call `keepRound()` before any edit of the loop, or workouts of earlier rounds count again.

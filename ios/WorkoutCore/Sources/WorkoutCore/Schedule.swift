@@ -26,6 +26,8 @@ public struct Rotation: Equatable, Sendable {
         public let entry: ScheduleEntry
         /// nil for a rest day.
         public let routine: Routine?
+        /// Which workout of the round it is, from 1. nil for a rest day.
+        public let number: Int?
         /// The workout that ticks off this place in the current round.
         public var doneBy: Session?
 
@@ -62,6 +64,15 @@ public enum UpNext: Equatable, Sendable {
     case rest(then: Workout?)
     /// Today's workout is done.
     case trained(then: Workout?)
+
+    /// The routine to do next, today or later.
+    public var routine: Routine? {
+        switch self {
+        case .nothing: nil
+        case .train(let routine): routine
+        case .rest(let then), .trained(let then): then?.routine
+        }
+    }
 }
 
 public struct WeekProgress: Equatable, Sendable {
@@ -130,7 +141,12 @@ extension DataView {
     /// Each workout ticks off the first open place with its routine; other workouts are extra. When
     /// every routine is done, the next round starts.
     public var rotation: Rotation {
-        let empty = rotationEntries.map { Rotation.Place(entry: $0, routine: active($0.routineId)) }
+        var count = 0
+        let empty = rotationEntries.map { entry in
+            let routine = active(entry.routineId)
+            if routine != nil { count += 1 }
+            return Rotation.Place(entry: entry, routine: routine, number: routine == nil ? nil : count)
+        }
         var rotation = Rotation(places: empty, roundStart: rotationSince)
         guard rotation.next != nil else { return rotation }
         for s in trained {
@@ -145,6 +161,9 @@ extension DataView {
         }
         return rotation
     }
+
+    /// Which workouts of the round are this routine: it can have more than one place.
+    public func rotationNumbers(of routineId: String) -> [Int] { rotation.places.filter { $0.routine?.id == routineId }.compactMap(\.number) }
 
     // MARK: Today
 

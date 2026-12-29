@@ -18,8 +18,8 @@ struct WeightCard: View {
                 // On top of the link, not in it, so each can be tapped on its own.
                 .overlay(alignment: .topTrailing) {
                     Button { logging = true } label: {
-                        Image(systemName: "plus").font(.body.bold()).foregroundStyle(.tint)
-                            .frame(width: 36, height: 36).background(Color(.tertiarySystemFill), in: .circle)
+                        Image(systemName: "plus").font(.system(size: 17, weight: .bold)).foregroundStyle(.onAccentSoft)
+                            .frame(width: 36, height: 36).background(.accentSoft, in: .circle)
                             .frame(width: 44, height: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -32,18 +32,17 @@ struct WeightCard: View {
 
     private var connect: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Body weight").foregroundStyle(.secondary)
-            Text("See your weight from Apple Health here, and log it from this app.")
+            Text("Body weight").foregroundStyle(.textSecondary)
+            Text("See your weight from Apple Health here, and log it from this app.").foregroundStyle(.textPrimary)
             // iOS 27 asks, and doesn't tell the app what was chosen.
             Text("If asked how much to share, choose all recorded data. Otherwise the graph starts 30 days ago.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.textSecondary)
             Button("Connect Apple Health", systemImage: "heart.text.square") {
                 Task {
                     do { try await model.weight.connect() } catch { model.problem = error.localizedDescription }
                 }
             }
-            .fontWeight(.semibold)
-            .frame(minHeight: 44)
+            .buttonStyle(SecondaryButtonStyle(fill: .control))
         }
     }
 
@@ -51,13 +50,13 @@ struct WeightCard: View {
         let days = weight.history.days(over: .recent, at: .now)
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Body weight").foregroundStyle(.secondary)
+                Text("Body weight").foregroundStyle(.textSecondary)
                 if let latest = weight.history.latest {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(Format.bodyKg(latest.kg)).font(.title.weight(.semibold).monospacedDigit())
-                        Text("kg · \(latest.date.relativeDay)").foregroundStyle(.secondary)
+                        Text(Format.bodyKg(latest.kg)).font(.title.bold().monospacedDigit()).foregroundStyle(.textPrimary)
+                        Text("kg · \(latest.date.relativeDay)").foregroundStyle(.textSecondary)
                     }
-                    Text(days.changeText(over: .recent)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(days.changeText(over: .recent)).font(.subheadline).foregroundStyle(.textSecondary)
                 } else if weight.problem == nil {
                     NoWeights()
                 }
@@ -75,6 +74,7 @@ struct WeightCard: View {
 /// Every reading in Apple Health, with the graph on top.
 struct WeightHistoryView: View {
     @Environment(AppModel.self) private var model
+    @ScaledMetric(relativeTo: .largeTitle) private var weightSize = 48 // as on an exercise's page
     @State private var range = ProgressRange.recent
     @State private var selected: Date?
     @State private var logging = false
@@ -83,22 +83,28 @@ struct WeightHistoryView: View {
     var body: some View {
         let weight = model.weight
         let days = weight.history.days(over: range, at: .now)
-        List {
+        CardList {
             Section {
-                RangePicker(range: $range)
-                if let problem = weight.problem { WeightProblem(message: problem) }
-                if let last = days.last {
-                    graph(days, last)
-                } else if weight.history.latest != nil {
-                    Text("Not weighed in the last 12 weeks.").foregroundStyle(.secondary)
-                } else if weight.problem == nil {
-                    NoWeights()
+                VStack(alignment: .leading, spacing: 12) {
+                    RangePicker(range: $range)
+                    if let problem = weight.problem { WeightProblem(message: problem) }
+                    if let last = days.last {
+                        graph(days, last)
+                    } else if weight.history.latest != nil {
+                        Text("Not weighed in the last 12 weeks.").foregroundStyle(.textSecondary)
+                    } else if weight.problem == nil {
+                        NoWeights()
+                    }
                 }
+                .padding(.vertical, 6)
             } footer: {
-                if !days.isEmpty { Text("Dots are days, the line is the 7-day average. The change is measured on the line.") }
+                if !days.isEmpty { Footnote("Dots are days, the line is the 7-day average. The change is measured on the line.") }
             }
             ForEach(months(weight.history.readings(over: range, at: .now)), id: \.month) { month in
-                Section(month.month.formatted(.dateTime.month(.wide).year())) { ForEach(month.readings, content: row) }
+                Section {
+                    CardTitle(month.month.formatted(.dateTime.month(.wide).year()))
+                    ForEach(month.readings, content: row)
+                }
             }
         }
         .navigationTitle("Body Weight")
@@ -125,24 +131,27 @@ struct WeightHistoryView: View {
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(Format.bodyKg(kg)).font(.largeTitle.bold().monospacedDigit())
-                    Text("kg · \(shown.date.relativeDay)").foregroundStyle(.secondary)
+                    Text(Format.bodyKg(kg)).font(.system(size: weightSize, weight: .bold).monospacedDigit()).foregroundStyle(.textPrimary)
+                    Text("kg · \(shown.date.relativeDay)").font(.title3).foregroundStyle(.textSecondary)
                 }
-                Text("7-day average \(Format.bodyKg(shown.average)) kg").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                Text(days.changeText(over: range)).font(.subheadline).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.5)
+                Text("7-day average \(Format.bodyKg(shown.average)) kg").font(.subheadline.monospacedDigit()).foregroundStyle(.textSecondary)
+                Text(days.changeText(over: range)).font(.subheadline).foregroundStyle(.textSecondary)
             }
             if days.count > 1 { WeightChart(days: days, selected: $selected, showsAxes: true).frame(height: 190).id(range) }
         }
-        .padding(.vertical, 6)
     }
 
     private func row(_ reading: WeightReading) -> some View {
-        LabeledContent {
-            Text("\(Format.bodyKg(reading.kg)) kg").monospacedDigit()
-        } label: {
-            Text(reading.date.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute()))
-            Text(reading.source)
+        ValueRow {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(reading.date.formatted(.dateTime.weekday(.abbreviated).day().month().hour().minute())).foregroundStyle(.textPrimary)
+                Text(reading.source).font(.footnote).foregroundStyle(.textSecondary)
+            }
+        } value: {
+            Text("\(Format.bodyKg(reading.kg)) kg").fontWeight(.medium).monospacedDigit().foregroundStyle(.textPrimary)
         }
+        .accessibilityElement(children: .combine)
         .swipeActions {
             if reading.isOwn { Button("Delete") { deleting = reading }.tint(.red) }
         }
@@ -169,19 +178,17 @@ private struct WeightForm: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardList {
                 Section {
-                    HStack {
-                        StepField(
-                            label: "Weight", value: kg, step: 0.1, limit: WeightHistory.accepted.upperBound, decimals: true, dim: false,
-                            focus: $focus, field: .weight
-                        ) { kg = $0 }
-                        Text("kg").foregroundStyle(.secondary)
-                    }
-                    .alignmentGuide(.listRowSeparatorLeading) { _ in 0 } // or the line starts at "kg"
-                    DatePicker("When", selection: $date, in: ...Date.now)
+                    StepField(
+                        label: "Weight", unit: "kg", value: kg, step: 0.1, limit: WeightHistory.accepted.upperBound, decimals: true,
+                        focus: $focus, field: .weight
+                    ) { kg = $0 }
+                        .padding(.vertical, 8)
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 } // or the line starts at "kg"
+                    DatePicker("When", selection: $date, in: ...Date.now).foregroundStyle(.textPrimary)
                 } footer: {
-                    Text("Save adds it to Apple Health.")
+                    Footnote("Save adds it to Apple Health.")
                 }
             }
             .navigationTitle("Log Weight")
@@ -219,9 +226,9 @@ private struct WeightForm: View {
 /// iOS doesn't tell an app that reading was refused: there just are no readings.
 private struct NoWeights: View {
     var body: some View {
-        Text("No weights found").font(.headline)
+        Text("No weights found").font(.headline).foregroundStyle(.textPrimary)
         Text("Log one with +. If Apple Health already has some, allow reading under \(AppleHealth.permissionPath).")
-            .font(.subheadline).foregroundStyle(.secondary)
+            .font(.subheadline).foregroundStyle(.textSecondary)
     }
 }
 
@@ -229,7 +236,7 @@ private struct WeightProblem: View {
     let message: String
 
     var body: some View {
-        Label("Can't read Apple Health: \(message)", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
+        Label("Can't read Apple Health: \(message)", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.textSecondary)
     }
 }
 
@@ -247,9 +254,9 @@ private struct WeightChart: View {
         Chart {
             PointPlot(days, x: .value("Day", \.date), y: .value("kg", \.kg)).symbolSize(showsAxes && days.count <= 100 ? 16 : 8).opacity(0.35)
             LinePlot(days, x: .value("Day", \.date), y: .value("7-day average", \.average))
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
             if let shown {
-                RuleMark(x: .value("Day", shown.date)).foregroundStyle(.tertiary)
+                RuleMark(x: .value("Day", shown.date)).foregroundStyle(Color.track)
                 PointMark(x: .value("Day", shown.date), y: .value("kg", shown.kg)).symbolSize(90)
             }
         }
@@ -257,9 +264,15 @@ private struct WeightChart: View {
         .chartYScale(domain: (low - pad)...(high + pad))
         .chartXAxis(showsAxes ? .visible : .hidden)
         .chartYAxis(showsAxes ? .visible : .hidden)
-        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-        .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
+        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel().foregroundStyle(Color.textSecondary) } }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine().foregroundStyle(Color.track)
+                AxisValueLabel().foregroundStyle(Color.textSecondary)
+            }
+        }
         .chartXSelection(value: $selected)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge) // the dates would overlap
     }
 }
 

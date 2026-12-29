@@ -26,6 +26,11 @@ extension DataView {
         return Set(knownMuscles + used).subtracting([""]).sorted(by: muscleOrder)
     }
 
+    /// Muscles your own exercises train as their main one. A chosen muscle stays in the list, so it can be cleared.
+    public func libraryMuscles(keeping chosen: String? = nil, includeArchived: Bool = false) -> [String] {
+        Set(shown(nil, includeArchived).map(\.primaryMuscle) + [chosen].compactMap(\.self)).sorted(by: muscleOrder)
+    }
+
     /// What an exercise is found by, including the name and equipment of its catalogue entry.
     private func terms(_ e: Exercise) -> SearchTerms {
         let entry = e.catalogueId.flatMap { Catalogue.shared[$0] }

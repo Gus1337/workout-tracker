@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import WorkoutCore
 
-/// Routines A to D, scheduled one way or the other, with workouts written as "A 2026-12-01".
+/// Routines A to D, scheduled one way or the other, with workouts written as "A 2026-12-01", or "A 2026-12-01 open".
 private func view(week: [Int: String] = [:], loop: [String] = [], perWeek: Int = 4, since: String? = nil, _ workouts: [String] = [], archived: Set<String> = []) -> DataView {
     var s = Snapshot()
     s.routines = ["A", "B", "C", "D"].enumerated().map { Routine(id: $1, name: $1, position: $0 + 1, archived: archived.contains($1)) }
@@ -11,7 +11,7 @@ private func view(week: [Int: String] = [:], loop: [String] = [], perWeek: Int =
     s.settings = Settings(scheduleMode: loop.isEmpty ? .week : .rotation, rotationPerWeek: perWeek, rotationSince: since.map { "\($0)T00:00:00Z" })
     for (i, text) in workouts.enumerated() {
         let parts = text.split(separator: " ")
-        s.sessions.append(Session(id: "s\(i)", routineId: parts[0] == "free" ? nil : String(parts[0]), startedAt: "\(parts[1])T18:00:00Z"))
+        s.sessions.append(Session(id: "s\(i)", routineId: parts[0] == "free" ? nil : String(parts[0]), startedAt: "\(parts[1])T18:00:00Z", finishedAt: parts.count > 2 ? nil : "\(parts[1])T19:00:00Z"))
         s.setLogs.append(set("s\(i)", "e", 50, 8))
     }
     return DataView(utc: s)
@@ -166,5 +166,94 @@ private func name(_ next: UpNext) -> String {
         let r = view(loop: ["A", "rest", "B"], ["A 2026-12-01", "B 2026-12-02", "A 2026-12-07"]).rotation
         #expect(r.places.map(\.doneBy?.id) == ["s2", nil, nil])
         #expect(r.next == 2)
+    }
+}
+
+@Suite struct WeekOverviewTests {
+    private let week = [1: "A", 2: "B", 4: "A", 5: "C"]
+
+    /// What each day of the week offers, Monday first.
+    private func items(_ v: DataView, on date: String) -> [String] {
+        v.weekOverview(at: day(date)).days.map { day in
+            day.items.map { item in
+                switch item {
+                case .done(let s): "done \(s.id)"
+                case .resume(let s): "resume \(s.id)"
+                case .start(let r): "start \(r.name)"
+                case .rest: "rest"
+                case .nothing: "nothing"
+                }
+            }.joined(separator: ", ")
+        }
+    }
+
+    @Test func showsWhatIsDoneMissedUpNowAndLater() {
+        let v = view(week: week, ["A 2026-12-07"])
+        #expect(items(v, on: "2026-12-08") == ["done s0", "start B", "", "start A", "start C", "", ""])
+        #expect(items(v, on: "2026-12-09") == ["done s0", "start B", "rest", "start A", "start C", "", ""]) // Tuesday was missed
+        #expect(v.weekOverview(at: day("2026-12-08")).next == nil)
+        #expect(v.weekOverview(at: day("2026-12-09")).next?.routine.id == "A")
+    }
+
+    @Test func aRoutineDoneOnAnotherDayShowsOnBoth() {
+        let late = view(week: week, ["A 2026-12-07", "B 2026-12-09"])
+        #expect(items(late, on: "2026-12-09") == ["done s0", "done s1", "done s1", "start A", "start C", "", ""])
+        let early = view(week: week, ["A 2026-12-07", "B 2026-12-08", "A 2026-12-09"])
+        #expect(items(early, on: "2026-12-10")[2...4] == ["done s2", "done s2", "start C"]) // not a rest day
+    }
+
+    @Test func anotherWorkoutLeavesTheRoutineOpen() {
+        let v = view(week: week, ["free 2026-12-07", "D 2026-12-08"])
+        #expect(items(v, on: "2026-12-08")[0...1] == ["done s0, start A", "done s1, start B"])
+        #expect(items(view(week: week, ["free 2026-12-08", "B 2026-12-08"]), on: "2026-12-08")[1] == "done s0, done s1")
+        #expect(items(view(week: week, ["free 2026-12-09"]), on: "2026-12-09")[2] == "done s0") // on a rest day
+    }
+
+    @Test func aWorkoutInProgressDoesNotCountYet() {
+        let v = view(week: week, ["A 2026-12-07", "B 2026-12-08 open"])
+        let overview = v.weekOverview(at: day("2026-12-08"))
+        #expect(items(v, on: "2026-12-08")[1] == "resume s1")
+        #expect(!overview.days[1].isDone && overview.days[0].isDone)
+        #expect(overview.progress.left == 3 && overview.progress.extra == 0)
+        #expect(!overview.canStart && overview.next == nil)
+        #expect(v.progress(inWeekOf: day("2026-12-08")).done == 2) // in Stats it does
+    }
+
+    @Test func catchingUpKeepsTheDayMissedUntilItIsFinished() {
+        let v = view(week: week, ["A 2026-12-07", "B 2026-12-09 open"])
+        #expect(items(v, on: "2026-12-09")[1...2] == ["start B", "resume s1"])
+        #expect(v.weekOverview(at: day("2026-12-09")).days[1].plan.isMissed)
+    }
+
+    @Test func anOpenFreestyleWorkoutDoesNotHoldUpTheSchedule() {
+        let v = view(week: week, ["free 2026-12-01 open"])
+        #expect(items(v, on: "2026-12-07")[0] == "resume s0, start A")
+        #expect(v.weekOverview(at: day("2026-12-07")).canStart)
+        #expect(items(v, on: "2026-12-09")[2] == "resume s0")
+    }
+
+    @Test func aRotationOnlyHasTodayAndWhatWasDone() {
+        let v = view(loop: ["A", "B", "rest"], perWeek: 3, ["A 2026-12-07"])
+        #expect(items(v, on: "2026-12-07") == ["done s0", "", "", "", "", "", ""])
+        #expect(items(v, on: "2026-12-09") == ["done s0", "", "start B", "", "", "", ""])
+        #expect(items(view(loop: ["A", "rest"], ["A 2026-12-07"]), on: "2026-12-08")[1] == "rest")
+        #expect(v.weekOverview(at: day("2026-12-09")).progress.left == 2)
+        #expect(WeekProgress(done: 4, planned: 3).left == 0)
+    }
+
+    @Test func todayAlwaysHasSomething() {
+        #expect(items(view(), on: "2026-12-08") == ["", "nothing", "", "", "", "", ""])
+        #expect(items(view(["free 2026-12-08"]), on: "2026-12-08")[1] == "done s0")
+        // A workout dated ahead ticks off the rotation, but today has none.
+        #expect(items(view(loop: ["A", "B"], ["A 2026-12-10"]), on: "2026-12-08")[1] == "rest")
+    }
+
+    @Test func aRoutineNamesEachMuscleOnce() {
+        var s = Snapshot()
+        s.exercises = [("e1", "Chest"), ("e2", "Back"), ("e3", "Chest")].map { Exercise(id: $0.0, name: $0.0, primaryMuscle: $0.1) }
+        s.routines = [Routine(id: "A", name: "A", position: 1)]
+        s.routineExercises = ["e1", "e2", "e3"].enumerated().map { RoutineExercise(routineId: "A", exerciseId: $1, position: $0 + 1) }
+        #expect(DataView(utc: s).muscles(of: "A") == ["Chest", "Back"])
+        #expect(DataView(utc: s).muscles(of: "B").isEmpty)
     }
 }

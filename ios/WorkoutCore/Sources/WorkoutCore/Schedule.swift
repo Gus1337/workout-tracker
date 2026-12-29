@@ -10,12 +10,13 @@ public struct ScheduledDay: Equatable, Identifiable, Sendable {
     public let routine: Routine?
     /// The workout that ticks off the routine. It can be from another day of the week.
     public var doneBy: Session?
-    /// Whether anything was trained on this day.
-    public let trained: Bool
+    /// What was trained on this day, oldest first.
+    public let workouts: [Session]
     public let isToday: Bool
     public let isPast: Bool
 
     public var id: Date { date }
+    public var trained: Bool { !workouts.isEmpty }
     /// Not done on its day. It can still be done later in the week.
     public var isMissed: Bool { isPast && routine != nil && doneBy == nil }
 }
@@ -81,6 +82,41 @@ public struct WeekProgress: Equatable, Sendable {
     public var planned = 0
     /// Workouts outside the schedule.
     public var extra = 0
+
+    /// Workouts to go. A rotation can have more done than planned.
+    public var left: Int { max(0, planned - done) }
+}
+
+/// The week as Today shows it: every day with what there is to do or see on it.
+public struct WeekOverview: Equatable, Sendable {
+    public struct Day: Equatable, Identifiable, Sendable {
+        public let plan: ScheduledDay
+        /// Empty when there is nothing to show. Never empty for today.
+        public let items: [DayItem]
+
+        public var id: Date { plan.id }
+        public var isDone: Bool { plan.doneBy != nil || plan.trained }
+    }
+
+    public let days: [Day]
+    public let progress: WeekProgress
+    /// The workout in progress. It isn't counted in `days` or `progress` until it is finished.
+    public let open: Session?
+    /// What comes after today, on a rest day or when today is done.
+    public let next: UpNext.Workout?
+
+    /// A forgotten freestyle workout stays open for good, so it can't hold up the schedule.
+    public var canStart: Bool { open?.isFreestyle ?? true }
+}
+
+public enum DayItem: Equatable, Sendable {
+    case done(Session)
+    case resume(Session)
+    /// Planned and not done yet: missed, up now, or for later in the week.
+    case start(Routine)
+    case rest
+    /// Nothing is scheduled at all.
+    case nothing
 }
 
 extension DataView {
@@ -107,15 +143,15 @@ extension DataView {
         return Dictionary(entries.compactMap { e in active(e.routineId).map { (e.position, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
-    /// Monday to Sunday of the week `now` is in.
-    public func days(inWeekOf now: Date) -> [ScheduledDay] {
+    /// Monday to Sunday of the week `now` is in. `open` is a workout that shouldn't count yet.
+    public func days(inWeekOf now: Date, without open: Session? = nil) -> [ScheduledDay] {
         let plan = scheduleMode == .week ? weekPlan : [:]
         let monday = weekStart(now), today = calendar.startOfDay(for: now)
-        let sessions = trained(inWeekOf: now)
+        let sessions = trained(inWeekOf: now).filter { $0.id != open?.id }
         var days = (0..<7).map { i in
             let date = calendar.date(byAdding: .day, value: i, to: monday)!
             return ScheduledDay(
-                date: date, routine: plan[i + 1], trained: sessions.contains { calendar.isDate(self.date[$0.id]!, inSameDayAs: date) },
+                date: date, routine: plan[i + 1], workouts: sessions.filter { calendar.isDate(self.date[$0.id]!, inSameDayAs: date) },
                 isToday: date == today, isPast: date < today)
         }
         // A workout ticks off its own day first, then the earliest day its routine is still open.
@@ -199,12 +235,50 @@ extension DataView {
         return passed <= rest ? .rest(then: next) : .train(routine)
     }
 
+    public func weekOverview(at now: Date) -> WeekOverview {
+        let open = openWorkout(at: now), upNext = upNext(at: now)
+        let next: UpNext.Workout? = switch upNext {
+        case .rest(let then), .trained(let then): then
+        case .nothing, .train: nil
+        }
+        return WeekOverview(
+            days: days(inWeekOf: now, without: open).map { WeekOverview.Day(plan: $0, items: items(on: $0, open: open, upNext: upNext)) },
+            progress: progress(inWeekOf: now, without: open), open: open, next: open == nil ? next : nil)
+    }
+
+    private func items(on day: ScheduledDay, open: Session?, upNext: UpNext) -> [DayItem] {
+        // The workout that ticked off the routine can be from another day.
+        let elsewhere = day.doneBy.flatMap { s in day.workouts.contains { $0.id == s.id } ? nil : s }
+        var items = (day.workouts + [elsewhere].compactMap(\.self)).map(DayItem.done)
+        guard day.isToday else {
+            if let routine = day.routine, day.doneBy == nil { items.append(.start(routine)) }
+            return items
+        }
+        if let open {
+            items.append(.resume(open))
+            if !open.isFreestyle { return items } // what comes after it can wait
+        }
+        switch upNext {
+        case .train(let routine): items.append(.start(routine))
+        case .rest, .trained: if items.isEmpty { items.append(.rest) }
+        case .nothing: if items.isEmpty { items.append(.nothing) }
+        }
+        return items
+    }
+
+    /// The main muscles of a routine's exercises, in the order they come up.
+    public func muscles(of routineId: String) -> [String] {
+        var seen = Set<String>()
+        return exercises(of: routineId).compactMap { exercise[$0.exerciseId]?.primaryMuscle }.filter { seen.insert($0).inserted }
+    }
+
     /// How far along the week is. In a rotation any routine counts; in a fixed week, the ones planned.
-    public func progress(inWeekOf now: Date) -> WeekProgress {
-        let sessions = trained(inWeekOf: now)
+    /// `open` is a workout that shouldn't count yet.
+    public func progress(inWeekOf now: Date, without open: Session? = nil) -> WeekProgress {
+        let sessions = trained(inWeekOf: now).filter { $0.id != open?.id }
         switch scheduleMode {
         case .week:
-            let days = days(inWeekOf: now)
+            let days = days(inWeekOf: now, without: open)
             let done = days.filter { $0.doneBy != nil }.count
             return WeekProgress(done: done, planned: days.filter { $0.routine != nil }.count, extra: sessions.count - done)
         case .rotation:

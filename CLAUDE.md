@@ -8,7 +8,7 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
 
 - `ios/WorkoutCore`: Swift package with models, selectors, store and sync, and no UI.
   - `Store.swift`: `snapshot` (last pull) + `outbox` (unsynced writes) = `view`, which every screen renders.
-  - `DataView.swift`: pure reads over the view. `Schedule.swift`: what is done, missed or next. `Stats.swift`: totals, streak and activity.
+  - `DataView.swift`: pure reads over the view. `Schedule.swift`: what is done, missed or next, and `weekOverview`: what Today's week card shows for each day. `Stats.swift`: totals, streak and activity.
   - `Actions.swift`: writes, queued in the outbox.
   - `Catalogue.swift`: the read-only exercise catalogue in `Resources/`. `Search.swift` ranks it and the user's own exercises.
   - `Library.swift`: the one list both are shown in, with its filters.

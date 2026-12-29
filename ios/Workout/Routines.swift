@@ -153,7 +153,7 @@ struct RoutineEditor: View {
         .environment(\.editMode, $editMode)
         .sheet(item: $editing) { TargetForm(item: $0) }
         .sheet(isPresented: $adding) {
-            ExercisePicker(gymId: v.lastGymId, used: Set(items.map(\.exerciseId))) { id in model.perform { try $0.addExercise(id, toRoutine: routineId) } }
+            ExercisePicker(gymId: nil, used: Set(items.map(\.exerciseId))) { id in model.perform { try $0.addExercise(id, toRoutine: routineId) } }
         }
         .nameAlert("Rename Routine", isPresented: $renaming, name: routine.name) { name in
             var renamed = routine

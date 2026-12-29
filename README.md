@@ -6,7 +6,8 @@ sign-in) as the backend.
 - **Today**: what is up, this week's progress, logging from a routine or freestyle, rest timer, "beat last time",
   body weight from Apple Health
 - **Plan**: your own routines, and a schedule: a fixed week or a rotation
-- **Exercises**: your exercises, and a catalogue of 1,216 to add from, with pictures and how-to steps
+- **Exercises**: one list of your exercises and a catalogue of 1,216, by gym, muscle or equipment, with pictures
+  and how-to steps
 - **Stats**: sets per muscle against the schedule, top weight per week, every logged workout
 - **Settings**: light or dark theme, default rest, gyms, sync status, sign out
 
@@ -82,14 +83,20 @@ missed or next follows from the logged workouts, so correcting one also corrects
 mesocycles. Their tables and columns are still in the database, but nothing reads or writes them.
 
 **Exercises.** Name + variant is unique, and each variant has its own history. Exercises can't be
-deleted, because sets point at them. They are archived instead: hidden from the library and pickers,
-with their history kept.
+deleted, because sets point at them. They are archived instead: hidden from the list, with their
+history kept.
 
-**Catalogue.** A read-only list shipped with the app, separate from your own exercises. Adding an entry
-makes an exercise of your own that points back to it with `catalogue_id`; the name and muscles are then
-yours to change. Several exercises can point at the same entry, for example the same lift on machines in
-two gyms. The app downloads the pictures of your own exercises after a sync, so they show offline. Other
-pictures download the first time you see them, and stay on the phone.
+An exercise has a home gym, or is for any gym. Choosing a gym in the list shows your exercises there and those
+for any gym. Catalogue exercises you haven't added are then hidden, because the app can't know which gym has
+them. When you pick an exercise of another gym during a workout, the app offers to set one up for this gym, so
+each machine keeps its own weights.
+
+**Catalogue.** A read-only list shipped with the app. It is listed together with your own exercises; one you
+have shows as yours only. Adding an entry, on its page or by picking it for a workout or routine, makes an
+exercise of your own that points back to it with `catalogue_id`; the name and muscles are then yours to
+change. Several exercises can point at the same entry, for example the same lift on machines in two gyms.
+The app downloads the pictures of your own exercises after a sync, so they show offline. Other pictures
+download the first time you see them, and stay on the phone.
 
 The list comes from [exercises-dataset](https://github.com/hasaneyldrm/exercises-dataset) (MIT, see
 `catalogue-LICENSE.txt` next to the data), with names and muscles cleaned up. The pictures are

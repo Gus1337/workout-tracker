@@ -8,6 +8,7 @@ import Testing
     @Test func everyEntryIsComplete() {
         #expect(catalogue.entries.count == 1216)
         #expect(Set(catalogue.entries.map { $0.name.lowercased() }).count == catalogue.entries.count)
+        #expect(Set(catalogue.entries.map(\.equipment)) == Set(catalogue.equipment))
         for e in catalogue.entries {
             #expect(e.id.wholeMatch(of: /[0-9]{4}/) != nil, "\(e.name): the database only accepts four digits")
             #expect(Set([e.primary] + e.also).isSubset(of: knownMuscles), "\(e.name)")
@@ -47,17 +48,6 @@ import Testing
         for query in ["chest", "row", "curl"] { #expect(catalogue.search(query).prefix(3).allSatisfy { $0.isCommon }, "\(query)") }
         #expect(catalogue.search("barbell xylophone").isEmpty)
         #expect(catalogue.search("  ") == catalogue.entries)
-        let hits = catalogue.search("curl", muscle: "Biceps", equipment: "Cable", excluding: ["0868"])
-        #expect(!hits.isEmpty && hits.allSatisfy { $0.primary == "Biceps" && $0.equipment == "Cable" && $0.id != "0868" })
-    }
-
-    @Test func yourExerciseIsFoundByItsCatalogueNameAndGym() {
-        var s = Snapshot()
-        s.gyms = [Gym(id: "g", name: "Café Ørestad")]
-        s.exercises = [Exercise(id: "fly", name: "Neutral Grip Pec Deck Fly", gymId: "g", catalogueId: "0596")]
-        let v = DataView(s)
-        for query in ["seated fly", "pec deck", "cafe", "chest fly", "machine"] { #expect(v.search(query).map(\.id) == ["fly"], "\(query)") }
-        #expect(v.search("squat").isEmpty)
     }
 }
 
@@ -97,6 +87,20 @@ import Testing
         #expect(alone.view?.exercise["old"]?.archived == false)
         let both = try await store([old, Exercise(id: "used", name: "New press", catalogueId: "0739")])
         #expect(try both.addFromCatalogue(press) == "used")
+    }
+
+    @Test func aVersionForAnotherGymLeavesTheFirstAsItWas() async throws {
+        let mine = Exercise(id: "mine", name: "Leg Press", gymId: "n", primaryMuscle: "Quads", catalogueId: "0739")
+        let store = try await store([mine])
+        try store.saveGym(Gym(id: "n", name: "North"))
+        try store.saveGym(Gym(id: "s", name: "South"))
+        var version = try #require(store.view?.versionToSetUp(of: mine, at: "s"))
+        #expect(throws: ActionError.self) { try store.saveExercise(version) } // the same name needs a variant
+        version.variant = "Matrix"
+        try store.saveExercise(version)
+        #expect(store.view?.exercise["mine"] == mine)
+        #expect(store.view?.versions(of: press).map(\.id) == ["mine", version.id])
+        #expect(store.view?.versionToSetUp(of: mine, at: "s") == nil)
     }
 
     @Test func linksYourExerciseOfTheSameName() async throws {

@@ -70,17 +70,20 @@ struct ExerciseRow: View {
     let value: String?
     /// A line below the value.
     let valueDetail: String?
+    /// Your own stand out from the catalogue where both are listed.
+    let weight: Font.Weight
 
-    init(name: String, detail: String, catalogueId: String?, value: String? = nil, valueDetail: String? = nil) {
+    init(name: String, detail: String, catalogueId: String?, value: String? = nil, valueDetail: String? = nil, weight: Font.Weight = .medium) {
         self.name = name
         self.detail = detail
         self.catalogueId = catalogueId
         self.value = value
         self.valueDetail = valueDetail
+        self.weight = weight
     }
 
     init(_ entry: CatalogueEntry) {
-        self.init(name: entry.name, detail: "\(entry.primary) · \(entry.equipment)", catalogueId: entry.id)
+        self.init(name: entry.name, detail: "\(entry.primary) · \(entry.equipment)", catalogueId: entry.id, weight: .regular)
     }
 
     var body: some View {
@@ -88,7 +91,7 @@ struct ExerciseRow: View {
             Thumbnail(catalogueId: catalogueId)
             ValueRow {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).fontWeight(.medium).foregroundStyle(.textPrimary)
+                    Text(name).fontWeight(weight).foregroundStyle(.textPrimary)
                     if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.textSecondary) }
                 }
                 .multilineTextAlignment(.leading)

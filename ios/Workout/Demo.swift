@@ -36,7 +36,14 @@ actor DemoBackend: Backend {
         let entries = ["Bench press": "0025", "Lateral raise": "0178", "Squat": "0043", "Leg curl": "0599"]
         let long = ["Leg curl": "Seated Pin-Loaded Machine Hamstring Curl"] // to see names wrap
         s.exercises = names.map { Exercise(id: $0.0, name: long[$0.0] ?? $0.0, variant: $0.0 == "Lateral raise" ? "Cable" : "", primaryMuscle: $0.1, catalogueId: entries[$0.0]) }
-        s.gyms = [Gym(id: "g1", name: "City Gym"), Gym(id: "g2", name: "Home")]
+        s.gyms = [Gym(id: "g1", name: "City Gym"), Gym(id: "g2", name: "Harbour")]
+        for i in s.exercises.indices where s.exercises[i].name != "Squat" { s.exercises[i].gymId = "g1" } // a barbell is the same everywhere
+        // Not in a routine: a second version of one lift, one without an entry, and an archived one.
+        let others = [
+            Exercise(id: "Leg curl 2", name: "Leg curl", variant: "Matrix", gymId: "g2", primaryMuscle: "Hamstrings", catalogueId: "0599"),
+            Exercise(id: "Pec deck", name: "Pec Deck", gymId: "g2", primaryMuscle: "Chest"),
+            Exercise(id: "Old press", name: "Machine shoulder press", gymId: "g1", archived: true, primaryMuscle: "Shoulders"),
+        ]
         s.routines = ["Upper A", "Lower A", "Upper B", "Lower B"].enumerated().map { Routine(id: "r\($0)", name: $1, position: $0 + 1) }
         for routine in s.routines {
             let exercises = routine.name.hasPrefix("Upper") ? s.exercises.prefix(3) : s.exercises.suffix(2)
@@ -67,6 +74,7 @@ actor DemoBackend: Backend {
         let freestyle = calendar.date(byAdding: DateComponents(day: -5, hour: 10), to: monday)!
         s.sessions.append(Session(id: "f", startedAt: Timestamp.string(freestyle), finishedAt: Timestamp.string(freestyle + 1800)))
         s.setLogs.append(SetLog(id: "f", sessionId: "f", exerciseId: "Bench press", setNumber: 1, weightKg: 57.5, reps: 9))
+        s.exercises += others // last: the routines take theirs from the list above
         s.settings = Settings(scheduleMode: ProcessInfo.processInfo.arguments.contains("-rotation") ? .rotation : .week, rotationSince: Timestamp.string(calendar.date(byAdding: .day, value: -14, to: monday)!))
         return s
     }

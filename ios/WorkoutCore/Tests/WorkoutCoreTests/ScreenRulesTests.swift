@@ -55,39 +55,4 @@ struct ScreenRulesTests {
         let edited = SetRow.rows(count: 3, drafts: [2: SetValue(weightKg: 62.5, reps: 8)], logged: logged, last: [])
         #expect(edited.current()?.number == 2) // an unsaved edit has to be saved again
     }
-
-    private var library: DataView {
-        var s = Snapshot()
-        s.gyms = [Gym(id: "home", name: "Home"), Gym(id: "city", name: "City")]
-        s.exercises = [
-            Exercise(id: "other", name: "Press", variant: "City", gymId: "city"),
-            Exercise(id: "old", name: "Curl", primaryMuscle: "Biceps"),
-            Exercise(id: "recent", name: "Row", primaryMuscle: "Back", secondaryMuscle: "Biceps"),
-            Exercise(id: "here", name: "Fly", gymId: "home"),
-            Exercise(id: "gone", name: "Gone", archived: true),
-        ]
-        s.setLogs = [set(1, 1, 1, exercise: "old", at: "2026-01-01"), set(1, 1, 1, exercise: "recent", at: "2026-02-01")]
-        return DataView(s)
-    }
-
-    @Test func pickerPutsThisGymFirstThenRecent() {
-        #expect(library.pickable(at: "home", excluding: []).map(\.id) == ["here", "recent", "old", "other"])
-        #expect(library.pickable(at: nil, excluding: ["recent"]).map(\.id) == ["old", "here", "other"])
-        #expect(library.pickable(at: nil, excluding: [], matching: " city ").map(\.id) == ["other"])
-    }
-
-    @Test func onlyMusclesYouHaveExercisesForAreOffered() {
-        #expect(library.libraryMuscles() == ["Back", "Biceps", "Chest"])
-        #expect(library.libraryMuscles(keeping: "Quads") == ["Back", "Biceps", "Chest", "Quads"]) // chosen in the catalogue
-        var s = library.data
-        s.exercises = [Exercise(id: "gone", name: "Gone", archived: true, primaryMuscle: "Calves")]
-        #expect(DataView(s).libraryMuscles().isEmpty && DataView(s).libraryMuscles(includeArchived: true) == ["Calves"])
-    }
-
-    @Test func libraryGroupsByMuscleAndHidesArchived() {
-        #expect(library.library().map(\.muscle) == ["Back", "Biceps", "Chest"])
-        #expect(library.search("biceps").map(\.id) == ["old", "recent"]) // main muscle before secondary
-        #expect(library.search("gone").isEmpty && library.search("gone", includeArchived: true).map(\.id) == ["gone"])
-        #expect(library.library(muscle: "Chest", includeArchived: true).flatMap(\.exercises).map(\.id) == ["here", "gone", "other"])
-    }
 }

@@ -11,6 +11,7 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
   - `DataView.swift`: pure reads over the view. `Schedule.swift`: what is done, missed or next. `Stats.swift`: totals, streak and activity.
   - `Actions.swift`: writes, queued in the outbox.
   - `Catalogue.swift`: the read-only exercise catalogue in `Resources/`. `Search.swift` ranks it and the user's own exercises.
+  - `Library.swift`: the one list both are shown in, with its filters.
   - `MediaStore.swift`: exercise pictures, from the private `exercise-media` bucket, kept on the phone.
   - `BodyWeight.swift`: daily weights and their 7-day average.
 - `ios/Workout`: the SwiftUI app. Files added to this folder join the build automatically; don't list them in the project file. Launch with `-demo` for sample data without signing in, or `-demo -health` to use the real Apple Health with it.
@@ -27,12 +28,14 @@ Single-user, offline-first iPhone app for logging gym sessions. SwiftUI, with Su
 - Use the named colours in `Assets.xcassets`, e.g. `.textSecondary`, not `.secondary`. Blue means "you can act on this"; green means "done" or "improved", always with an arrow or check.
 - Build lists from the shared pieces in `Components.swift`: `CardList` with a `CardTitle` per card, `ValueRow` for text with a value (it stacks at large text sizes), `Footnote`, and `.segmentedRow()` for a segmented picker.
 - Exercise names wrap, never truncate. Don't put one in a navigation bar, which has room for one line only.
-- Rules a screen needs (set prefill, picker order) go in `WorkoutCore` with tests, not in the view.
+- Rules a screen needs (set prefill, what the exercise list shows) go in `WorkoutCore` with tests, not in the view.
 - Derive state (next, missed, the round in progress, the week of a workout) in `DataView`; don't store it. Weeks start on Monday: use `DataView.calendar`, not `Calendar.current`.
 - Only `settings.rotationSince` anchors the rotation. Call `keepRound()` before any edit of the loop, or workouts of earlier rounds count again.
 - Generate ids on the phone with `RowID.new()`, except sets, which get ids derived from their session, exercise and number. Never change how those are derived: saved rows use them.
 - Queue parents before children, and delete children explicitly before their parent.
 - Exercises and routines are archived, never deleted. Show exercise names with `label`.
+- An exercise and the entry it is linked to are one row, with the user's name and muscles. Join by `catalogue_id` or an equal name only, never by similar names.
+- A gym filter shows the user's exercises for that gym or any gym, never catalogue entries they don't have, also in a search. Adding an entry never sets a gym.
 - Never change or reuse a catalogue id: `exercises.catalogue_id` and the picture file names use them. Linking must not change an exercise's name or muscles.
 - A catalogue entry's `secondary` counts half a set in Stats, so isolation lifts have none; `also` is only shown.
 - Pictures are © Gym visual: never commit, crop or recolour them, and keep the credit on the catalogue screen.

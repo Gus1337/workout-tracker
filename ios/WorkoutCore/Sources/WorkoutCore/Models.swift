@@ -12,7 +12,7 @@ public struct Exercise: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     /// Machine / brand / gym, e.g. "Hammer Strength". "" when none. Part of the unique key.
     public var variant: String
-    /// Home gym: the picker lists these first when training there.
+    /// Home gym, or nil for any gym. The list can be filtered on it.
     public var gymId: String?
     /// Hidden from the library and pickers; history is kept.
     public var archived: Bool

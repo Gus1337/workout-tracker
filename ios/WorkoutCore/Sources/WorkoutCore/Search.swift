@@ -1,6 +1,6 @@
 import Foundation
 
-// Search over your exercises and the catalogue. Every word typed must match, in any order; the name
+// Search over the list of your exercises and the catalogue. Every word typed must match, in any order; the name
 // counts most, then the main muscle, then other muscles, equipment and gym.
 
 struct SearchTerms: Sendable {
@@ -19,16 +19,15 @@ struct SearchTerms: Sendable {
     private let muscle: [String]
     private let extra: [String]
     private let length: Int
-    /// An everyday lift: ranks above rare ones.
-    private let isCommon: Bool
+    private let bonus: Int
 
-    /// `aliases` count as much as the name.
-    init(name: String, aliases: [String?] = [], muscle: String, extra: [String?] = [], isCommon: Bool = false) {
+    /// `aliases` count as much as the name. A `bonus` ranks everyday lifts above rare ones, and yours above both.
+    init(name: String, aliases: [String?] = [], muscle: String, extra: [String?] = [], bonus: Int = 0) {
         names = ([name] + aliases.compactMap(\.self)).map { Name($0.searchWords) }
         self.muscle = muscle.searchWords
         self.extra = extra.compactMap(\.self).flatMap(\.searchWords)
         length = name.searchWords.count
-        self.isCommon = isCommon
+        self.bonus = bonus
     }
 
     /// nil when a word doesn't match. Shorter names score higher: "Barbell curl" before its variations.
@@ -38,7 +37,7 @@ struct SearchTerms: Sendable {
             guard let score = forms.enumerated().compactMap({ score($1, typed: $0 == 0) }).max() else { return nil }
             total += score
         }
-        return total + (isCommon ? 25 : 0) - 4 * min(5, max(0, length - query.words.count))
+        return total + bonus - 4 * min(5, max(0, length - query.words.count))
     }
 
     /// What was typed beats what it may stand for.

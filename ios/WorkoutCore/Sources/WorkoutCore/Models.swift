@@ -12,7 +12,7 @@ public struct Exercise: Codable, Hashable, Identifiable, Sendable {
     public var name: String
     /// Machine / brand / gym, e.g. "Hammer Strength". "" when none. Part of the unique key.
     public var variant: String
-    /// Home gym: the picker lists these first when training there.
+    /// Home gym, or nil for any gym. The list can be filtered on it.
     public var gymId: String?
     /// Hidden from the library and pickers; history is kept.
     public var archived: Bool
@@ -274,9 +274,13 @@ public struct SetLog: Codable, Hashable, Identifiable, Sendable {
     }
 
     /// Heavier, or same weight for more reps.
-    public func beats(_ other: SetLog?) -> Bool {
-        guard let other else { return false }
-        return weightKg > other.weightKg || (weightKg == other.weightKg && reps > other.reps)
+    public func beats(_ other: SetLog?) -> Bool { change(from: other)?.isGain ?? false }
+
+    /// nil when both are equal, or there is nothing to compare with.
+    public func change(from other: SetLog?) -> SetChange? {
+        guard let other else { return nil }
+        if weightKg != other.weightKg { return .weight(weightKg - other.weightKg) }
+        return reps == other.reps ? nil : .reps(reps - other.reps)
     }
 
     enum CodingKeys: String, CodingKey {

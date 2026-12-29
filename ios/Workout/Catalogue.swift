@@ -11,7 +11,7 @@ struct CatalogueEntryView: View {
 
     var body: some View {
         let versions = v.versions(of: entry)
-        List {
+        CardList {
             Section {
                 ExerciseDemo(entry: entry).frame(maxWidth: .infinity)
             } footer: {
@@ -23,28 +23,31 @@ struct CatalogueEntryView: View {
                     Button("Add to My Exercises", systemImage: "plus") { model.perform { try $0.addFromCatalogue(entry) } }
                 }
             } else {
-                Section("In your exercises") {
+                Section {
+                    CardTitle("In your exercises")
                     ForEach(versions) { exercise in
                         NavigationLink(value: Route.exercise(id: exercise.id, range: .recent)) {
-                            VStack(alignment: .leading) {
-                                Text(exercise.label)
-                                if let gym = v.homeGym(of: exercise) { Text(gym.name).font(.footnote).foregroundStyle(.secondary) }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(exercise.label).fontWeight(.medium).foregroundStyle(.textPrimary)
+                                if let gym = v.homeGym(of: exercise) { Text(gym.name).font(.footnote).foregroundStyle(.textSecondary) }
                             }
                         }
                     }
                     Button("Add Another Machine or Gym", systemImage: "plus") { creating = Exercise(entry) }
                 }
             }
-            Section("Muscles and equipment") {
-                LabeledContent("Trains", value: entry.primary)
-                if !entry.also.isEmpty { LabeledContent("Also", value: entry.also.formatted(.list(type: .and, width: .narrow))) }
-                LabeledContent("Equipment", value: entry.equipment)
+            Section {
+                CardTitle("Muscles and equipment")
+                LabeledValue("Trains", entry.primary)
+                if !entry.also.isEmpty { LabeledValue("Also", entry.also.formatted(.list(type: .and, width: .narrow))) }
+                LabeledValue("Equipment", entry.equipment)
             }
-            Section("How to") {
+            Section {
+                CardTitle("How to")
                 ForEach(Array(Catalogue.shared.steps(of: entry).enumerated()), id: \.offset) { i, step in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text("\(i + 1)").monospacedDigit().foregroundStyle(.secondary)
-                        Text(step)
+                        Text("\(i + 1)").monospacedDigit().foregroundStyle(.textSecondary)
+                        Text(step).foregroundStyle(.textPrimary)
                     }
                     .accessibilityElement(children: .combine)
                 }
@@ -59,28 +62,41 @@ struct CatalogueEntryView: View {
     }
 }
 
-/// Picture, name and one line of detail: an exercise in any list.
+/// Picture, name, one line of detail and optionally a value on the right: an exercise in any list.
 struct ExerciseRow: View {
     let name: String
     let detail: String
     let catalogueId: String?
+    let value: String?
+    /// A line below the value.
+    let valueDetail: String?
+    /// Your own stand out from the catalogue where both are listed.
+    let weight: Font.Weight
 
-    init(name: String, detail: String, catalogueId: String?) {
+    init(name: String, detail: String, catalogueId: String?, value: String? = nil, valueDetail: String? = nil, weight: Font.Weight = .medium) {
         self.name = name
         self.detail = detail
         self.catalogueId = catalogueId
+        self.value = value
+        self.valueDetail = valueDetail
+        self.weight = weight
     }
 
     init(_ entry: CatalogueEntry) {
-        self.init(name: entry.name, detail: "\(entry.primary) · \(entry.equipment)", catalogueId: entry.id)
+        self.init(name: entry.name, detail: "\(entry.primary) · \(entry.equipment)", catalogueId: entry.id, weight: .regular)
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            Thumbnail(name: name, catalogueId: catalogueId)
-            VStack(alignment: .leading) {
-                Text(name).foregroundStyle(Color.primary)
-                if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Color.secondary) }
+            Thumbnail(catalogueId: catalogueId)
+            ValueRow {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).fontWeight(weight).foregroundStyle(.textPrimary)
+                    if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(.textSecondary) }
+                }
+                .multilineTextAlignment(.leading)
+            } value: {
+                if let value { ValueStack(value: value, detail: valueDetail) }
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
@@ -88,14 +104,13 @@ struct ExerciseRow: View {
     }
 }
 
-/// Small square picture; the exercise's initial when there is none.
+/// Small square picture; a dumbbell when there is none.
 struct Thumbnail: View {
     @Environment(AppModel.self) private var model
-    let name: String
     let catalogueId: String?
     @State private var loaded: UIImage?
 
-    /// Decoded pictures, so scrolling back doesn't flash the initials.
+    /// Decoded pictures, so scrolling back doesn't flash the dumbbell.
     private static let memory = NSCache<NSString, UIImage>()
 
     var body: some View {
@@ -104,12 +119,12 @@ struct Thumbnail: View {
                 Color.white
                 Image(uiImage: image).resizable().scaledToFit()
             } else {
-                Color(.tertiarySystemFill)
-                Text(name.prefix(1).uppercased()).font(.headline).foregroundStyle(.secondary)
+                Color.accentSoft
+                Image(systemName: "dumbbell").font(.system(size: 17)).foregroundStyle(.onAccentSoft) // the square doesn't grow
             }
         }
-        .frame(width: 48, height: 48)
-        .clipShape(.rect(cornerRadius: 10))
+        .frame(width: 44, height: 44)
+        .clipShape(.rect(cornerRadius: 12))
         .accessibilityHidden(true)
         .task(id: catalogueId) {
             loaded = nil
@@ -138,7 +153,7 @@ private struct ExerciseDemo: View {
                     .accessibilityLabel("\(entry.name), demonstrated")
                     .accessibilityAddTraits(.isImage)
             } else if missing {
-                ContentUnavailableView("No Picture", systemImage: "photo", description: Text("Connect to the internet to download it."))
+                ContentUnavailableView("No Picture", systemImage: "photo", description: Text("Connect to the internet to download it.")).emptyState()
             } else {
                 ProgressView()
             }
@@ -194,11 +209,11 @@ struct CatalogueLinkPicker: View {
 
     var body: some View {
         let hits = Catalogue.shared.search(query)
-        List {
-            if query.isEmpty { choice(nil) { Text("Not Linked").foregroundStyle(Color.primary) } }
+        CardList {
+            if query.isEmpty { choice(nil) { Text("Not Linked").fontWeight(.medium).foregroundStyle(.textPrimary) } }
             ForEach(hits) { entry in choice(entry.id) { ExerciseRow(entry) } }
         }
-        .overlay { if hits.isEmpty { ContentUnavailableView.search(text: query) } }
+        .overlay { if hits.isEmpty { ContentUnavailableView.search(text: query).emptyState() } }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, muscle or equipment")
         .navigationTitle("Catalogue Entry")
         .navigationBarTitleDisplayMode(.inline)

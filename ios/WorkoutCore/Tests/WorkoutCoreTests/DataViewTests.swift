@@ -98,7 +98,45 @@ import Testing
         #expect(abs((planned["Quads"] ?? 0) - 16.0 / 3) < 0.001)
     }
 
+    @Test func musclesAreSplitByWhatIsLeft() {
+        // 1 Dec: 2 of 3 chest sets, no quads, and 1 biceps set that wasn't planned.
+        let week = v.muscleWeek(of: day("2026-12-01"))
+        #expect(week.toTrain.map(\.muscle) == ["Quads", "Chest"])
+        #expect(week.toTrain.map(\.left) == [4, 1])
+        #expect(week.done.map(\.muscle) == ["Biceps"])
+        #expect(week.logged == 2 && week.planned == 7) // the biceps set isn't part of the plan
+    }
+
+    @Test func extraSetsForOneMuscleDontCountForAnother() {
+        let v = DataView(utc: fixture(sets: (2...9).map { set("upper", "bench", 100, 5, n: $0) }))
+        let week = v.muscleWeek(of: day("2026-12-01"))
+        #expect(week.done.first { $0.muscle == "Chest" }?.logged == 10)
+        #expect(week.logged == 3 && week.planned == 7)
+    }
+
+    @Test func aCrumbOfASetIsDone() {
+        #expect(MuscleVolume(muscle: "Quads", logged: 5.3, planned: 16.0 / 3).left == 0)
+        #expect(MuscleVolume(muscle: "Quads", logged: 5, planned: 5.5).left == 0.5)
+        #expect(MuscleVolume(muscle: "Quads", logged: 6, planned: 5).left == 0)
+    }
+
     // MARK: Progress
+
+    @Test func liftsAreSortedByGain() {
+        // Against 1 Dec: squat loses 5 kg, curl gains 2 reps, press gains 2.5 kg like bench does.
+        let v = DataView(utc: fixture(sets: [
+            set("upper", "squat", 100, 5), set("free2", "squat", 95, 5), set("free2", "curl", 20, 12), set("upper", "press", 50, 8), set("free2", "press", 52.5, 5),
+        ]))
+        let lifts = v.lifts(over: .recent, at: now)
+        #expect(lifts.map(\.id) == ["bench", "press", "curl", "squat"]) // bench is in the schedule, so it goes before press
+        #expect(lifts.map(\.tops.change) == [.weight(2.5), .weight(2.5), .reps(2), .weight(-5)])
+    }
+
+    @Test func oneWeekIsNotAChange() {
+        #expect(v.tops("curl", over: .allTime, at: now).count == 1)
+        #expect(v.tops("curl", over: .allTime, at: now).change == nil)
+        #expect(v.lifts(over: .recent, at: now).map(\.id) == ["bench", "squat", "curl"]) // without a gain, the order of the schedule
+    }
 
     @Test func progressTakesTheBestSetOfEachWeek() {
         let tops = v.tops("bench", over: .allTime, at: now)

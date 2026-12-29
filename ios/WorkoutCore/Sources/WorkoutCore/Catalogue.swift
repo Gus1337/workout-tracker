@@ -32,8 +32,12 @@ public struct Catalogue: Sendable {
     private static let steps: [String: [String]] = load("catalogue-steps")
 
     public let entries: [CatalogueEntry]
-    public let equipment: [String]
+    /// Most used in a gym first.
+    public let equipment = [
+        "Machine", "Cable", "Dumbbell", "Barbell", "Smith machine", "Bodyweight", "Band", "Kettlebell", "Weighted", "Other",
+    ]
     private let byId: [String: CatalogueEntry]
+    private let byName: [String: CatalogueEntry]
     private let terms: [String: SearchTerms]
 
     init(entries: [CatalogueEntry]) {
@@ -41,24 +45,25 @@ public struct Catalogue: Sendable {
             if a.primary != b.primary { return muscleOrder(a.primary, b.primary) }
             return a.isCommon == b.isCommon ? a.name.localizedCompare(b.name) == .orderedAscending : a.isCommon
         }
-        equipment = Set(entries.map(\.equipment)).sorted()
         byId = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        byName = Dictionary(entries.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         terms = byId.mapValues {
-            SearchTerms(name: $0.name, aliases: [$0.alias], muscle: $0.primary, extra: $0.also + [$0.equipment], isCommon: $0.isCommon)
+            SearchTerms(name: $0.name, aliases: [$0.alias], muscle: $0.primary, extra: $0.also + [$0.equipment], bonus: $0.isCommon ? 25 : 0)
         }
     }
 
     public subscript(id: String) -> CatalogueEntry? { byId[id] }
 
+    /// Ignores case.
+    subscript(named name: String) -> CatalogueEntry? { byName[name.lowercased()] }
+
+    func terms(of entry: CatalogueEntry) -> SearchTerms { terms[entry.id]! }
+
     /// How to do it, step by step.
     public func steps(of entry: CatalogueEntry) -> [String] { Self.steps[entry.id] ?? [] }
 
     /// Best match first, or everything in order when the query is empty.
-    public func search(_ query: String, muscle: String? = nil, equipment: String? = nil, excluding: Set<String> = []) -> [CatalogueEntry] {
-        entries
-            .filter { (muscle == nil || $0.primary == muscle) && (equipment == nil || $0.equipment == equipment) && !excluding.contains($0.id) }
-            .ranked(for: query) { terms[$0.id]! }
-    }
+    public func search(_ query: String) -> [CatalogueEntry] { entries.ranked(for: query, by: terms(of:)) }
 
     /// The files are part of the build and covered by tests, so failing to read them is a bug.
     private static func load<T: Decodable>(_ name: String) -> T {

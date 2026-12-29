@@ -10,15 +10,14 @@ struct PlanView: View {
     var body: some View {
         NavigationStack(path: $path) {
             WithData { v in
-                List {
+                CardList {
                     Picker("Show", selection: $page) {
                         Text("Schedule").tag(Page.schedule)
                         Text("Routines").tag(Page.routines)
                     }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear).listRowInsets(.init())
+                    .segmentedRow()
                     switch page {
-                    case .schedule: ScheduleEditor(v: v) { page = .routines }
+                    case .schedule: ScheduleEditor(v: v, open: { path.append($0) }) { page = .routines }
                     case .routines: RoutineList(v: v) { path.append(.routine(id: $0)) }
                     }
                 }

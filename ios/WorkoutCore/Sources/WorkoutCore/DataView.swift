@@ -183,6 +183,20 @@ public struct MuscleVolume: Equatable, Sendable {
     public let muscle: String
     public var logged = 0.0
     public var planned = 0.0
+
+    /// Planned sets still to do. 0 when it would show as 0: a rotation can plan a fraction of a set.
+    public var left: Double { planned - logged < 0.05 ? 0 : planned - logged }
+}
+
+/// The sets of a week, split by whether a muscle has had all it was planned.
+public struct MuscleWeek: Equatable, Sendable {
+    /// Counts no more than what was planned for each muscle, so extra sets for one don't hide what another lacks.
+    public var logged = 0.0
+    public var planned = 0.0
+    /// Most sets left first.
+    public var toTrain: [MuscleVolume] = []
+    /// Including muscles that were trained but not planned.
+    public var done: [MuscleVolume] = []
 }
 
 public let knownMuscles = [
@@ -207,6 +221,17 @@ extension DataView {
         for item in routines.flatMap({ exercises(of: $0.id) }) { add(item.exerciseId, \.planned, Double(item.targetSets) * share) }
         for set in trained(inWeekOf: date).flatMap({ sets(in: $0.id) }) { add(set.exerciseId, \.logged, 1) }
         return tally.values.sorted { muscleOrder($0.muscle, $1.muscle) }
+    }
+
+    public func muscleWeek(of date: Date) -> MuscleWeek {
+        var week = MuscleWeek()
+        for volume in volume(weekOf: date) {
+            week.logged += min(volume.logged, volume.planned)
+            week.planned += volume.planned
+            if volume.left > 0 { week.toTrain.append(volume) } else { week.done.append(volume) }
+        }
+        week.toTrain.sort { $0.left == $1.left ? muscleOrder($0.muscle, $1.muscle) : $0.left > $1.left }
+        return week
     }
 }
 
@@ -234,6 +259,14 @@ public struct WeekTop: Equatable, Identifiable, Sendable {
     public var sets: [SetLog]
 
     public var id: Date { week }
+}
+
+/// An exercise on Stats with its progress over a range.
+public struct Lift: Equatable, Identifiable, Sendable {
+    public let exercise: Exercise
+    public let tops: [WeekTop]
+
+    public var id: String { exercise.id }
 }
 
 extension DataView {
@@ -273,6 +306,21 @@ extension DataView {
         }
         return planned + extra.sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
     }
+
+    /// The exercises of Stats, biggest gain first and losses last. Equal ones stay in the order of the schedule.
+    public func lifts(over range: ProgressRange, at now: Date) -> [Lift] {
+        /// Kilos count before reps.
+        func gain(_ lift: Lift) -> (Double, Int) {
+            switch lift.tops.change {
+            case .weight(let kg): (kg, 0)
+            case .reps(let n): (0, n)
+            case nil: (0, 0)
+            }
+        }
+        return statsExercises(over: range, at: now).map { Lift(exercise: $0, tops: tops($0.id, over: range, at: now)) }
+            .enumerated().sorted { a, b in gain(a.element) == gain(b.element) ? a.offset < b.offset : gain(a.element) > gain(b.element) }
+            .map(\.element)
+    }
 }
 
 extension [WeekTop] {
@@ -280,6 +328,9 @@ extension [WeekTop] {
     public var allTimeBest: WeekTop? {
         reduce(nil) { best, t in best == nil || t.top.beats(best?.top) ? t : best }
     }
+
+    /// How the top set changed from the first to the last logged week. nil when it didn't, or with one week.
+    public var change: SetChange? { count > 1 ? last?.top.change(from: first?.top) : nil }
 
     /// Change in top weight from the first to the last logged week.
     public var weightChange: Double {

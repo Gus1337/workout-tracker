@@ -29,6 +29,25 @@ private func name(_ next: UpNext) -> String {
 
 // Mondays: 30 Nov, 7 Dec, 14 Dec 2026.
 
+@Suite struct RotationNumberTests {
+    @Test func onlyWorkoutsAreNumbered() {
+        let v = view(loop: ["A", "B", "rest", "A", "C"], archived: ["B"])
+        #expect(v.rotation.places.map(\.number) == [1, nil, 2, 3]) // an archived routine leaves no gap
+        #expect(v.rotationNumbers(of: "A") == [1, 2])
+        #expect(v.rotationNumbers(of: "C") == [3])
+        #expect(v.rotationNumbers(of: "D").isEmpty)
+    }
+
+    @Test func theNextRoutineIsKnownOnAnyDay() {
+        let week = [1: "A", 2: "B"]
+        #expect(view(week: week).upNext(at: day("2026-12-07")).routine?.id == "A")
+        #expect(view(week: week, ["A 2026-12-07"]).upNext(at: day("2026-12-07")).routine?.id == "B") // done for today
+        #expect(view(week: week).upNext(at: day("2026-12-09")).routine?.id == "A") // rest day
+        #expect(view(loop: ["A", "B"], ["A 2026-12-07"]).upNext(at: day("2026-12-08")).routine?.id == "B")
+        #expect(view().upNext(at: day("2026-12-07")).routine == nil)
+    }
+}
+
 @Suite struct FixedWeekTests {
     private let week = [1: "A", 2: "B", 4: "A", 5: "C"]
 

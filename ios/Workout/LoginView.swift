@@ -10,7 +10,7 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardList {
                 Section {
                     TextField("Email", text: $email)
                         .keyboardType(.emailAddress)
@@ -21,18 +21,20 @@ struct LoginView: View {
                         .onSubmit(send)
                 } footer: {
                     if let problem = error ?? model.linkError {
-                        Text(problem).foregroundStyle(.red)
+                        Text(problem).foregroundStyle(.destructive)
                     } else if sent {
-                        Text("Check your email on this iPhone and tap the link to sign in.")
+                        Footnote("Check your email on this iPhone and tap the link to sign in.")
                     }
                 }
                 Section {
                     Button(action: send) {
-                        HStack {
-                            Text(sent ? "Send Another Link" : "Send Sign-In Link").fontWeight(.semibold)
-                            if busy { Spacer(); ProgressView() }
+                        HStack(spacing: 10) {
+                            Text(sent ? "Send Another Link" : "Send Sign-In Link")
+                            if busy { ProgressView().tint(.onAccent) }
                         }
                     }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .bareRow()
                     .disabled(busy || email.isEmpty)
                 }
             }
